@@ -46,6 +46,7 @@
     "scenarios": "vp run --filter @t3tools/scripts scenarios",
     "scenarios:prove": "node scripts/prove-scenario.ts",
     "audit:local-only": "node scripts/local-only-audit.mjs",
+    "test:offline": "node scripts/offline-smoke-test.mjs",
     "test": "vp run -r test",
     "test:cached": "node scripts/test-cached.ts",
     "test:resource-monitor": "cargo test --locked --manifest-path native/resource-monitor/Cargo.toml",
