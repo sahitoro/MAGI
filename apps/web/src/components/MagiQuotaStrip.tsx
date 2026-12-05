@@ -14,9 +14,9 @@ type MagiProviderSlot = {
   readonly driver: "codex" | "claudeAgent" | "antigravity";
   readonly label: string;
   readonly shortCode: string;
-  readonly color: string;
-  readonly border: string;
-  readonly surface: string;
+  readonly cardClass: string;
+  readonly titleClass: string;
+  readonly badgeClass: string;
 };
 
 const MAGI_PROVIDERS: ReadonlyArray<MagiProviderSlot> = [
@@ -24,25 +24,31 @@ const MAGI_PROVIDERS: ReadonlyArray<MagiProviderSlot> = [
     driver: "codex",
     label: "Codex",
     shortCode: "CX",
-    color: "#8bc6ff",
-    border: "#74baff",
-    surface: "#102a48",
+    cardClass:
+      "border-sky-300/90 bg-sky-50/90 dark:border-[#74baff]/60 dark:bg-[#102a48]",
+    titleClass: "text-sky-900 dark:text-[#8bc6ff]",
+    badgeClass:
+      "border-sky-400 bg-sky-100 text-sky-900 dark:border-[#74baff] dark:bg-[#102a48] dark:text-[#8bc6ff]",
   },
   {
     driver: "claudeAgent",
     label: "Claude",
     shortCode: "CL",
-    color: "#ffb27a",
-    border: "#f45c42",
-    surface: "#3c1515",
+    cardClass:
+      "border-orange-300/90 bg-orange-50/90 dark:border-[#f45c42]/60 dark:bg-[#3c1515]",
+    titleClass: "text-orange-900 dark:text-[#ffb27a]",
+    badgeClass:
+      "border-orange-400 bg-orange-100 text-orange-900 dark:border-[#f45c42] dark:bg-[#3c1515] dark:text-[#ffb27a]",
   },
   {
     driver: "antigravity",
     label: "Antigravity",
     shortCode: "AG",
-    color: "#bdf18c",
-    border: "#b493ff",
-    surface: "#2b1b48",
+    cardClass:
+      "border-violet-300/90 bg-violet-50/90 dark:border-[#b493ff]/60 dark:bg-[#2b1b48]",
+    titleClass: "text-violet-900 dark:text-[#bdf18c]",
+    badgeClass:
+      "border-violet-400 bg-violet-100 text-violet-900 dark:border-[#b493ff] dark:bg-[#2b1b48] dark:text-[#bdf18c]",
   },
 ];
 
@@ -65,11 +71,10 @@ function countdownText(resetsAtIso: string | undefined, nowMs: number): string {
   return `あと${mins}分`;
 }
 
-function levelColor(remaining: number | null): string {
-  if (remaining === null) return "var(--muted-foreground)";
-  if (remaining <= 15) return "#f4a2a2";
-  if (remaining <= 30) return "#f2c477";
-  return "#82d7a8";
+function levelClasses(remaining: number): string {
+  if (remaining <= 15) return "text-red-700 dark:text-[#f4a2a2]";
+  if (remaining <= 30) return "text-amber-700 dark:text-[#f2c477]";
+  return "text-emerald-700 dark:text-[#82d7a8]";
 }
 
 function shortWindowLabel(window: ServerProviderUsageWindow): string {
@@ -90,7 +95,7 @@ function QuotaRing({
   readonly compact: boolean;
 }) {
   const remaining = Math.max(0, Math.min(100, Math.round(100 - window.usedPercent)));
-  const color = levelColor(remaining);
+  const colorClass = levelClasses(remaining);
   const offset = RING_CIRCUMFERENCE * (1 - remaining / 100);
   const countdown = countdownText(window.resetsAt, nowMs);
   const label = shortWindowLabel(window);
@@ -99,12 +104,18 @@ function QuotaRing({
   if (compact) {
     return (
       <span
-        className="inline-flex items-center gap-1.5 text-[11px] tabular-nums"
+        className={`inline-flex items-center gap-1.5 text-[11px] tabular-nums ${colorClass}`}
         title={title}
-        style={{ color }}
       >
         <svg viewBox="0 0 34 34" width="18" height="18" aria-hidden="true" className="shrink-0">
-          <circle cx="17" cy="17" r={RING_RADIUS} fill="none" stroke="var(--border)" strokeWidth="4.5" />
+          <circle
+            cx="17"
+            cy="17"
+            r={RING_RADIUS}
+            fill="none"
+            className="stroke-slate-300 dark:stroke-[#303a4c]"
+            strokeWidth="4.5"
+          />
           <circle
             cx="17"
             cy="17"
@@ -118,18 +129,27 @@ function QuotaRing({
             transform="rotate(-90 17 17)"
           />
         </svg>
-        <span className="font-mono font-semibold">{remaining}%</span>
+        <span className="font-mono font-bold">{remaining}%</span>
         {countdown ? (
-          <span className="text-[10.5px] text-muted-foreground">{countdown.replace(/^あと/, "")}</span>
+          <span className="text-[10.5px] font-medium text-slate-600 dark:text-[#cbd5e1]">
+            {countdown.replace(/^あと/, "")}
+          </span>
         ) : null}
       </span>
     );
   }
 
   return (
-    <div className="inline-flex min-w-0 items-center gap-2" title={title} style={{ color }}>
+    <div className={`inline-flex min-w-0 items-center gap-2 ${colorClass}`} title={title}>
       <svg viewBox="0 0 34 34" width="26" height="26" aria-hidden="true" className="shrink-0">
-        <circle cx="17" cy="17" r={RING_RADIUS} fill="none" stroke="var(--border)" strokeWidth="3.5" />
+        <circle
+          cx="17"
+          cy="17"
+          r={RING_RADIUS}
+          fill="none"
+          className="stroke-slate-300 dark:stroke-[#303a4c]"
+          strokeWidth="3.5"
+        />
         <circle
           cx="17"
           cy="17"
@@ -144,13 +164,17 @@ function QuotaRing({
         />
       </svg>
       <div className="grid min-w-0 leading-tight">
-        <div className="flex items-baseline gap-1.5 tabular-nums">
-          <span className="font-mono text-[11.5px] font-semibold">残り {remaining}%</span>
+        <div className="flex flex-wrap items-baseline gap-x-1.5 tabular-nums">
+          <span className="font-mono text-[11.5px] font-bold">残り {remaining}%</span>
           {countdown ? (
-            <span className="truncate text-[10.5px] text-muted-foreground">{countdown}</span>
+            <span className="truncate text-[10.5px] font-medium text-slate-700 dark:text-[#cbd5e1]">
+              {countdown}
+            </span>
           ) : null}
         </div>
-        <span className="truncate text-[10.5px] text-muted-foreground">{label}</span>
+        <span className="truncate text-[10.5px] font-medium text-slate-600 dark:text-[#a4afc1]">
+          {label}
+        </span>
       </div>
     </div>
   );
@@ -159,7 +183,7 @@ function QuotaRing({
 function providerStatusText(provider: ServerProvider | undefined): string {
   if (!provider) return "未構成";
   if (!provider.enabled) return "無効";
-  if (provider.status === "ready") return "接続済み（枠情報なし）";
+  if (provider.status === "ready") return "接続済";
   if (provider.status === "warning") return provider.message ?? "要確認";
   if (provider.status === "error") {
     const msg = provider.message ?? "";
@@ -194,7 +218,6 @@ export function MagiQuotaStrip() {
     } catch {}
   };
 
-  // Pick the primary environment's providers (or first available environment)
   const providers: ReadonlyArray<ServerProvider> =
     [...presentations.values()].find((p) => p.serverConfig !== null)?.serverConfig?.providers ?? [];
 
@@ -208,13 +231,13 @@ export function MagiQuotaStrip() {
   return (
     <div
       data-magi-quota-strip=""
-      className="relative z-20 shrink-0 border-b border-border bg-sidebar/95 px-4 py-1.5 backdrop-blur-xs"
+      className="relative z-20 shrink-0 border-b border-border bg-sidebar/95 py-1.5 pl-4 pr-36 backdrop-blur-xs"
     >
       <div
         className={
           compact
-            ? "flex flex-nowrap items-center gap-x-5 gap-y-1 overflow-x-auto pr-7"
-            : "grid grid-cols-1 gap-2 pr-7 sm:grid-cols-3"
+            ? "flex flex-nowrap items-center gap-x-5 gap-y-1 overflow-x-auto pr-8"
+            : "grid grid-cols-1 gap-2 pr-8 sm:grid-cols-3"
         }
       >
         {MAGI_PROVIDERS.map((slot) => {
@@ -227,12 +250,7 @@ export function MagiQuotaStrip() {
               <div key={slot.driver} className="inline-flex shrink-0 items-center gap-2 text-xs">
                 <Link
                   to="/settings"
-                  className="inline-grid size-5 place-items-center rounded text-[9.5px] font-bold font-mono tracking-tight"
-                  style={{
-                    color: slot.color,
-                    border: `1px solid ${slot.border}`,
-                    backgroundColor: slot.surface,
-                  }}
+                  className={`inline-grid size-5 place-items-center rounded border font-mono text-[9.5px] font-bold tracking-tight ${slot.badgeClass}`}
                   title={`${slot.label} の設定を開く`}
                 >
                   {slot.shortCode}
@@ -246,7 +264,7 @@ export function MagiQuotaStrip() {
                 ) : (
                   <Link
                     to="/settings"
-                    className="text-[11px] text-muted-foreground hover:text-foreground"
+                    className="text-[11px] font-medium text-slate-600 hover:text-slate-900 dark:text-[#a4afc1] dark:hover:text-[#edf0f7]"
                   >
                     {providerStatusText(provider)}
                   </Link>
@@ -258,21 +276,17 @@ export function MagiQuotaStrip() {
           return (
             <div
               key={slot.driver}
-              className="flex min-w-0 flex-col gap-1 rounded-lg px-2.5 py-1.5"
-              style={{
-                border: `1px solid color-mix(in srgb, ${slot.border} 55%, var(--border))`,
-                backgroundColor: `color-mix(in srgb, ${slot.surface} 65%, var(--card))`,
-              }}
+              className={`flex min-w-0 flex-col gap-1 rounded-lg border px-2.5 py-1.5 ${slot.cardClass}`}
             >
               <div className="flex items-center justify-between gap-2">
-                <span className="text-[11.5px] font-semibold tracking-tight" style={{ color: slot.color }}>
+                <span className={`text-[11.5px] font-bold tracking-tight ${slot.titleClass}`}>
                   {slot.label}
                 </span>
                 <Link
                   to="/settings"
-                  className="truncate text-[10.5px] text-muted-foreground hover:text-foreground"
+                  className="truncate text-[10.5px] font-medium text-slate-600 hover:text-slate-900 dark:text-[#a4afc1] dark:hover:text-[#edf0f7]"
                 >
-                  {provider?.status === "ready" ? "接続済" : providerStatusText(provider)}
+                  {providerStatusText(provider)}
                 </Link>
               </div>
               {visibleWindows.length > 0 ? (
@@ -282,7 +296,7 @@ export function MagiQuotaStrip() {
                   ))}
                 </div>
               ) : (
-                <div className="text-[11px] text-muted-foreground">
+                <div className="text-[11px] font-medium text-slate-600 dark:text-[#a4afc1]">
                   {providerStatusText(provider)}
                 </div>
               )}
@@ -297,7 +311,7 @@ export function MagiQuotaStrip() {
         aria-expanded={!compact}
         aria-label={compact ? "残量表示を展開" : "残量表示を折りたたむ"}
         title={compact ? "展開" : "折りたたむ"}
-        className="absolute top-1/2 right-2 grid size-6 -translate-y-1/2 place-items-center rounded text-muted-foreground hover:bg-accent hover:text-foreground"
+        className="absolute top-1/2 right-28 grid size-6 -translate-y-1/2 place-items-center rounded text-muted-foreground hover:bg-accent hover:text-foreground"
       >
         {compact ? <ChevronDownIcon className="size-3.5" /> : <ChevronUpIcon className="size-3.5" />}
       </button>

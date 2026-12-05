@@ -52,6 +52,20 @@
         // Keep this small boot-time copy in sync with the built-in palettes so
         // the selected theme is visible before the app has mounted.
         const BUILT_IN_THEME_PALETTES = {
+          magi: {
+            light: {
+              background: "#f1f3f7",
+              foreground: "#172037",
+              accent: "#83520c",
+              chrome: "#f8f9fb",
+            },
+            dark: {
+              background: "#131722",
+              foreground: "#edf0f7",
+              accent: "#f2c477",
+              chrome: "#171c29",
+            },
+          },
           "t3-chat": {
             light: {
               background: "oklch(0.982446 0.010114 325.653)",
@@ -133,6 +147,7 @@
           "system",
           "light",
           "dark",
+          "magi",
           "t3-chat",
           "grove",
           "ocean",
