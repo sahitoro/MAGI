@@ -83,6 +83,11 @@ import {
 } from "./orchestrationV2.ts";
 import { Project, ProjectMutation, ProjectSnapshot } from "./project.ts";
 import {
+  ProjectMonitorConfigInput,
+  ProjectMonitorRadar,
+  ProjectMonitorRadarInput,
+} from "./projectMonitor.ts";
+import {
   PullRequestDiffInput,
   PullRequestDiffResult,
   PullRequestOperationError,
@@ -836,6 +841,24 @@ class EnvironmentProjectsHttpApi extends HttpApiGroup.make("projects")
     }).middleware(EnvironmentAuthenticatedAuth),
   ) {}
 
+class EnvironmentProjectMonitorHttpApi extends HttpApiGroup.make("projectMonitor")
+  .add(
+    HttpApiEndpoint.post("radar", "/api/project-monitor/radar", {
+      headers: OptionalBearerHeaders,
+      payload: ProjectMonitorRadarInput,
+      success: ProjectMonitorRadar,
+      error: [EnvironmentRequestInvalidError, ...EnvironmentScopedOperationErrors],
+    }).middleware(EnvironmentAuthenticatedAuth),
+  )
+  .add(
+    HttpApiEndpoint.post("configure", "/api/project-monitor/config", {
+      headers: OptionalBearerHeaders,
+      payload: ProjectMonitorConfigInput,
+      success: ProjectMonitorRadar,
+      error: [EnvironmentRequestInvalidError, ...EnvironmentScopedOperationErrors],
+    }).middleware(EnvironmentAuthenticatedAuth),
+  ) {}
+
 class EnvironmentPullRequestsHttpApi extends HttpApiGroup.make("pullRequests").add(
   HttpApiEndpoint.post("diff", "/api/pull-requests/diff", {
     headers: OptionalBearerHeaders,
@@ -1119,6 +1142,7 @@ export class EnvironmentHttpApi extends HttpApi.make("environment")
   .add(EnvironmentOrchestrationHttpApi)
   .add(EnvironmentPullRequestsHttpApi)
   .add(EnvironmentProjectsHttpApi)
+  .add(EnvironmentProjectMonitorHttpApi)
   .add(EnvironmentVoiceHttpApi)
   .add(EnvironmentConnectHttpApi)
   .add(EnvironmentWebhooksHttpApi)
