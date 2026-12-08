@@ -21,7 +21,7 @@ import { buildThreadRouteParams } from "../../threadRoutes";
 import { Button } from "../ui/button";
 import { SidebarInset } from "../ui/sidebar";
 import { WorkspacePageHeader } from "../WorkspacePageHeader";
-import { CaseDetail, type CaseActions } from "./CaseDetail";
+import { CaseDetail, RequestCard, type CaseActions } from "./CaseDetail";
 import { CONTROL_CLASS, RegisterForm } from "./forms";
 import {
   attentionCount,
@@ -204,7 +204,10 @@ export function RadarPage() {
     });
 
   const cases = radar?.cases ?? [];
-  const visible = cases.filter((item) => matchesFilter(item, filter));
+  // Cases that need the user come first.
+  const visible = cases
+    .filter((item) => matchesFilter(item, filter))
+    .toSorted((left, right) => attentionCount(right) - attentionCount(left));
   const selected = selectCase(cases, search.case);
   const attention = cases.reduce((sum, item) => sum + attentionCount(item), 0);
   const magiProjects = projects
@@ -213,6 +216,19 @@ export function RadarPage() {
   const threads = shells
     .filter((thread) => thread.environmentId === environmentId)
     .map((thread) => ({ id: thread.id, title: thread.title, projectId: thread.projectId }));
+
+  const actionsFor = (item: ProjectMonitorCase): CaseActions => ({
+    busy,
+    send: (command, eventId) => record(item.pmProjectId, command, eventId),
+    configure,
+    resume: (request) => resume(item.pmProjectId, request),
+    openThread,
+  });
+  const openRequests = cases.flatMap((item) =>
+    (item.snapshot?.requests ?? [])
+      .filter((request) => request.status === "pending" || request.status === "answered")
+      .map((request) => ({ item, request })),
+  );
 
   return (
     <SidebarInset className="h-dvh min-h-0 overflow-hidden overscroll-y-none">
@@ -258,6 +274,28 @@ export function RadarPage() {
             value={prompt}
           />
         ) : null}
+        {openRequests.length > 0 ? (
+          <section aria-label="要対応" className="flex flex-col gap-2">
+            <h2 className="text-sm font-semibold">要対応</h2>
+            <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+              {openRequests.map(({ item, request }) => (
+                <div
+                  key={`${item.pmProjectId}-${request.id}-${request.requestRevision}`}
+                  className="flex min-w-0 flex-col gap-1 rounded-lg bg-card"
+                >
+                  <button
+                    type="button"
+                    className="self-start px-3 pt-2 text-xs text-primary underline"
+                    onClick={() => select(item.pmProjectId)}
+                  >
+                    {item.snapshot?.name}
+                  </button>
+                  <RequestCard request={request} actions={actionsFor(item)} />
+                </div>
+              ))}
+            </div>
+          </section>
+        ) : null}
         {radar === null ? <p className="text-sm text-muted-foreground">読み込み中…</p> : null}
         <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
           {visible.map((item) => (
@@ -275,13 +313,7 @@ export function RadarPage() {
             item={selected}
             magiProjects={magiProjects}
             threads={threads}
-            actions={{
-              busy,
-              send: (command, eventId) => record(selected.pmProjectId, command, eventId),
-              configure,
-              resume: (request) => resume(selected.pmProjectId, request),
-              openThread,
-            }}
+            actions={actionsFor(selected)}
           />
         ) : null}
         {radar ? (
