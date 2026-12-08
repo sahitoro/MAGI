@@ -147,7 +147,20 @@ function Tasks(props: {
           {task.evidence.length > 0 ? (
             <ul className="list-inside list-disc text-xs break-all">
               {task.evidence.map((entry) => (
-                <li key={entry}>{entry}</li>
+                <li key={entry}>
+                  {/^https?:\/\//.test(entry) ? (
+                    <a
+                      className="text-primary underline"
+                      href={entry}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      {entry}
+                    </a>
+                  ) : (
+                    entry
+                  )}
+                </li>
               ))}
             </ul>
           ) : null}
