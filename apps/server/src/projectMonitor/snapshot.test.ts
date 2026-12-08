@@ -1,78 +1,78 @@
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it } from "@effect/vitest";
 
-import { classifyFailure, normalizeSnapshot } from "./snapshot.ts";
+import { classifyFailure, normalizeSnapshot, normalizeSync } from "./snapshot.ts";
 
-const base = {
-  project_id: "p",
-  name: "案件",
-  revision: 14,
+const raw = {
+  project_id: "demo",
+  name: "デモ案件",
+  revision: 4,
   status: "ready",
-  updated_at: "2026-12-07T23:59:16Z",
-  applied_at: "2026-12-08T00:02:13Z",
+  baseline_effort: 100,
+  tasks: [
+    { id: "A", status: "completed", completed_effort: 60, remaining_effort: 0 },
+    { id: "B", status: "ready", completed_effort: 0, remaining_effort: 80, depends_on: ["A", "C"] },
+    { id: "C", status: "ready", completed_effort: 0, remaining_effort: null },
+    { id: "D", status: "cancelled", completed_effort: 5, remaining_effort: 5 },
+  ],
+  requests: [
+    { id: "R1", status: "pending", blocking_tasks: ["C"], request_revision: 1 },
+    { id: "R2", status: "answered", blocking_tasks: [], request_revision: 2 },
+  ],
+  effort_history: [{ revision: 4, after_done: 60, after_total: 140, reason: "再見積もり" }],
 };
 
 describe("normalizeSnapshot", () => {
-  it("sums completed and remaining effort and counts pending requests", () => {
-    const snap = normalizeSnapshot(
-      {
-        ...base,
-        tasks: [
-          { id: "T1", completed_effort: 20, remaining_effort: 0, status: "completed" },
-          { id: "T2", completed_effort: 10, remaining_effort: 35, status: "ready" },
-        ],
-        requests: [{ status: "pending", question: "secret" }, { status: "answered" }],
-      },
-      "p",
-    );
-    expect(snap).toMatchObject({
-      completedEffort: 30,
-      remainingEffort: 35,
-      totalEffort: 65,
+  it("keeps unestimated apart from zero and leaves cancelled tasks out of totals", () => {
+    const snapshot = normalizeSnapshot(raw, "demo")!;
+    expect(snapshot).toMatchObject({
+      completedEffort: 60,
+      remainingEffort: 80,
+      totalEffort: 140,
+      unestimatedTasks: 1,
       pendingRequests: 1,
-      unestimatedTasks: 0,
-      revision: 14,
-      name: "案件",
     });
-    expect(JSON.stringify(snap)).not.toContain("secret");
+    expect(snapshot.tasks.map((task) => task.remainingEffort)).toEqual([0, 80, null, 5]);
+    expect(snapshot.tasks.map((task) => task.blockedBy)).toEqual([[], ["C"], ["R1"], []]);
+    expect(snapshot.history[0]).toMatchObject({ done: 60, total: 140, reason: "再見積もり" });
   });
 
-  it("keeps unestimated tasks distinct from zero remaining effort", () => {
-    const snap = normalizeSnapshot(
-      {
-        ...base,
-        tasks: [
-          { id: "T1", completed_effort: 0, remaining_effort: 0, status: "completed" },
-          { id: "T2", status: "ready" },
-        ],
-      },
-      "p",
-    );
-    expect(snap?.unestimatedTasks).toBe(1);
-    expect(snap?.totalEffort).toBe(0);
+  it("rejects output without a revision", () => {
+    expect(normalizeSnapshot({ name: "x" }, "demo")).toBeNull();
+    expect(normalizeSnapshot("not json", "demo")).toBeNull();
   });
+});
 
-  it("skips cancelled tasks and rejects malformed input", () => {
-    expect(
-      normalizeSnapshot(
-        { ...base, tasks: [{ completed_effort: 5, remaining_effort: 5, status: "cancelled" }] },
-        "p",
-      )?.totalEffort,
-    ).toBe(0);
-    expect(normalizeSnapshot(null, "p")).toBeNull();
-    expect(normalizeSnapshot({ ...base, revision: "x" }, "p")).toBeNull();
+describe("normalizeSync", () => {
+  it("keeps what a refused event tried to write", () => {
+    const sync = normalizeSync({
+      unconfirmed: [],
+      conflicts: [
+        {
+          event_id: "e1",
+          type: "task.progress",
+          state: "conflict",
+          receipt: { code: "CONFLICT_STALE" },
+          payload: { earned_effort: 20 },
+        },
+      ],
+      recent_applied: [],
+    })!;
+    expect(sync.conflicts[0]?.detail).toContain("CONFLICT_STALE");
+    expect(sync.conflicts[0]?.detail).toContain('"earned_effort":20');
   });
 });
 
 describe("classifyFailure", () => {
-  it("separates missing CLI, unregistered project and other failures", () => {
-    expect(classifyFailure({ spawnFailed: true, stdout: "", stderr: "" })).toBe("cli_missing");
+  it("separates a missing CLI, an unknown project and other failures", () => {
+    const output = { stdout: "", stderr: "" };
+    expect(classifyFailure({ ...output, spawnFailed: true })).toBe("cli_missing");
     expect(
       classifyFailure({
+        ...output,
+        stderr: "Snapshot not found for project 'x'",
         spawnFailed: false,
-        stdout: "",
-        stderr: "error: Snapshot not found for project 'x'",
       }),
     ).toBe("not_registered");
-    expect(classifyFailure({ spawnFailed: false, stdout: "", stderr: "boom" })).toBe("unavailable");
+    expect(classifyFailure({ ...output, spawnFailed: false })).toBe("unavailable");
   });
 });

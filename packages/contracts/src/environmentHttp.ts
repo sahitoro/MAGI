@@ -83,9 +83,13 @@ import {
 } from "./orchestrationV2.ts";
 import { Project, ProjectMutation, ProjectSnapshot } from "./project.ts";
 import {
+  ProjectMonitorCommandInput,
+  ProjectMonitorCommandResult,
   ProjectMonitorConfigInput,
   ProjectMonitorRadar,
   ProjectMonitorRadarInput,
+  ProjectMonitorResumeInput,
+  ProjectMonitorResumeResult,
 } from "./projectMonitor.ts";
 import {
   PullRequestDiffInput,
@@ -855,6 +859,22 @@ class EnvironmentProjectMonitorHttpApi extends HttpApiGroup.make("projectMonitor
       headers: OptionalBearerHeaders,
       payload: ProjectMonitorConfigInput,
       success: ProjectMonitorRadar,
+      error: [EnvironmentRequestInvalidError, ...EnvironmentScopedOperationErrors],
+    }).middleware(EnvironmentAuthenticatedAuth),
+  )
+  .add(
+    HttpApiEndpoint.post("command", "/api/project-monitor/command", {
+      headers: OptionalBearerHeaders,
+      payload: ProjectMonitorCommandInput,
+      success: ProjectMonitorCommandResult,
+      error: [EnvironmentRequestInvalidError, ...EnvironmentScopedOperationErrors],
+    }).middleware(EnvironmentAuthenticatedAuth),
+  )
+  .add(
+    HttpApiEndpoint.post("resume", "/api/project-monitor/resume", {
+      headers: OptionalBearerHeaders,
+      payload: ProjectMonitorResumeInput,
+      success: ProjectMonitorResumeResult,
       error: [EnvironmentRequestInvalidError, ...EnvironmentScopedOperationErrors],
     }).middleware(EnvironmentAuthenticatedAuth),
   ) {}

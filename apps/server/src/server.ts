@@ -259,6 +259,7 @@ import * as OrchestrationHttp from "./orchestration-v2/http.ts";
 import * as ProjectHttp from "./project/http.ts";
 import * as ProjectMonitorHttp from "./projectMonitor/http.ts";
 import * as ProjectMonitorService from "./projectMonitor/ProjectMonitorService.ts";
+import * as ProjectMonitorThreads from "./projectMonitor/ProjectMonitorThreads.ts";
 import * as NetService from "@t3tools/shared/Net";
 import * as RelayClient from "@t3tools/shared/relayClient";
 import {
@@ -930,7 +931,14 @@ const layerMakeRoutes = Layer.mergeAll(
       Layer.provide(ProjectHttp.layer),
       Layer.provide(
         ProjectMonitorHttp.layer.pipe(
-          Layer.provide(ProjectMonitorService.layer.pipe(Layer.provide(ProcessRunner.layer))),
+          Layer.provide(
+            ProjectMonitorService.layer.pipe(
+              Layer.provide(ProcessRunner.layer),
+              Layer.provide(
+                ProjectMonitorThreads.layer.pipe(Layer.provide(ProjectionStoreV2.layer)),
+              ),
+            ),
+          ),
         ),
       ),
       Layer.provide(speechHttpApiLayer),

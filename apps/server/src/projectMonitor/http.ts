@@ -1,4 +1,5 @@
 import {
+  AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
   AuthSettingsWriteScope,
   EnvironmentHttpApi,
@@ -20,10 +21,7 @@ export const layer = HttpApiBuilder.group(
         Effect.fn("environment.projectMonitor.radar")(function* (args) {
           yield* annotateEnvironmentRequest(args.endpoint.name);
           yield* requireEnvironmentScope(AuthOrchestrationReadScope);
-          return yield* service.radar({
-            projectId: args.payload.projectId,
-            refresh: args.payload.refresh ?? false,
-          });
+          return yield* service.radar({ refresh: args.payload.refresh ?? false });
         }),
       )
       .handle(
@@ -32,6 +30,22 @@ export const layer = HttpApiBuilder.group(
           yield* annotateEnvironmentRequest(args.endpoint.name);
           yield* requireEnvironmentScope(AuthSettingsWriteScope);
           return yield* service.configure(args.payload);
+        }),
+      )
+      .handle(
+        "command",
+        Effect.fn("environment.projectMonitor.command")(function* (args) {
+          yield* annotateEnvironmentRequest(args.endpoint.name);
+          yield* requireEnvironmentScope(AuthOrchestrationOperateScope);
+          return yield* service.command(args.payload);
+        }),
+      )
+      .handle(
+        "resume",
+        Effect.fn("environment.projectMonitor.resume")(function* (args) {
+          yield* annotateEnvironmentRequest(args.endpoint.name);
+          yield* requireEnvironmentScope(AuthOrchestrationOperateScope);
+          return yield* service.resume(args.payload);
         }),
       );
   }),
