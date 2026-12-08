@@ -8,6 +8,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
 import type { ProjectMonitorCommand } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 
 import * as ServerConfig from "../config.ts";
@@ -133,6 +134,19 @@ describe.skipIf(!PM_REPO)("ProjectMonitorService with the real pm and GAS code",
         expect(radar.cases.map((item) => item.snapshot?.completedEffort)).toEqual([20]);
       }).pipe(Effect.provide(makeLayer(box.state)));
     });
+  });
+
+  it.effect("finishes a registration the client stopped waiting for", () => {
+    const box = sandbox();
+    return Effect.gen(function* () {
+      const service = yield* ProjectMonitorService.ProjectMonitorService;
+      const fiber = yield* run(register).pipe(Effect.forkChild);
+      yield* Effect.yieldNow;
+      yield* Fiber.interrupt(fiber);
+      const radar = yield* service.radar({ refresh: false });
+      expect(radar.cases.map((item) => item.pmProjectId)).toEqual([PROJECT]);
+      expect(NodeFS.readdirSync(NodePath.join(box.drive, "inbox"))).toHaveLength(1);
+    }).pipe(Effect.provide(makeLayer(box.state)));
   });
 
   it.effect("keeps the last numbers when the Drive disappears, and names each failure", () => {

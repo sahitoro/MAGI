@@ -552,6 +552,7 @@ const make = Effect.fn("ProjectMonitorService.make")(function* () {
           [input.pmProjectId]: { magiProjectId: null, autoRecord: false, threads: {} },
         },
       };
+      yield* save(state);
     }
     if (state.links[input.pmProjectId] === undefined) {
       return yield* finish(false, null, "この案件は Radar に追加されていません。");
@@ -776,7 +777,10 @@ const make = Effect.fn("ProjectMonitorService.make")(function* () {
     yield* save(state);
   });
 
-  const locked = <A>(effect: Effect.Effect<A>) => lock.withPermits(1)(effect);
+  // A client that disconnects must not stop work half way: `pm` may already have written, and
+  // MAGI's own state has to keep up with it.
+  const locked = <A>(effect: Effect.Effect<A>) =>
+    lock.withPermits(1)(Effect.uninterruptible(effect));
   const tick = (input: { readonly maintain: boolean }) => locked(tickLocked(input));
 
   let ticks = 0;

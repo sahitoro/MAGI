@@ -63,6 +63,7 @@ import {
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { useLocation, useNavigate, useRouter } from "@tanstack/react-router";
 import {
+  RadarIcon,
   ArrowLeftIcon,
   BugIcon,
   ChartNoAxesColumnIcon,
@@ -1888,6 +1889,18 @@ function OpenCommandPaletteDialog(props: {
       },
     });
   }
+
+  actionItems.push({
+    kind: "action",
+    value: "action:radar",
+    searchTerms: ["radar", "project monitor", "progress", "進捗", "案件"],
+    // oxlint-disable-next-line t3code/no-untranslated-copy -- MAGI-only screen
+    title: "Radar（案件の進捗）",
+    icon: <RadarIcon className={ITEM_ICON_CLASS} />,
+    run: async () => {
+      await navigate({ to: "/radar" });
+    },
+  });
 
   actionItems.push({
     kind: "action",
