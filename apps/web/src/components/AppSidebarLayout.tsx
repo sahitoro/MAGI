@@ -476,7 +476,7 @@ export function AppSidebarLayout({
   return (
     <PanelAnimationSuppressionProvider value={panelAnimationsSuppressed}>
       <SidebarProvider
-        className="h-dvh! min-h-0!"
+        className="h-dvh! min-h-0! overflow-hidden"
         data-panel-animations={routePanelAnimationsActive ? "true" : "false"}
         storageKey="chat_thread_sidebar_open"
         style={sidebarProviderStyle}
@@ -508,9 +508,14 @@ export function AppSidebarLayout({
             </Sidebar>
           </>
         ) : null}
-        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+        <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
           {showSidebar ? <MagiQuotaStrip /> : null}
-          <div className="flex min-h-0 min-w-0 flex-1">{children}</div>
+          <div
+            data-magi-main-content=""
+            className="flex min-h-0 min-w-0 flex-1 overflow-hidden [&>[data-slot=sidebar-inset]]:h-full! [&>[data-slot=sidebar-inset]]:max-h-full! [&>[data-slot=sidebar-inset]]:min-h-0!"
+          >
+            {children}
+          </div>
         </div>
         <BackgroundThreadAnnouncer />
         <SidebarControl showSidebar={showSidebar} />

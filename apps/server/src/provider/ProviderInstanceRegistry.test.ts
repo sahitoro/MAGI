@@ -104,6 +104,10 @@ const makeCodexConfig = (overrides: Partial<CodexSettings>): CodexSettings => ({
   homePath: "",
   shadowHomePath: "",
   launchArgs: "",
+  autoCompactTokenLimit: "",
+  toolOutputTokenLimit: "",
+  autoSessionRefresh: false,
+  saveKnowledge: true,
   customModels: [],
   ...overrides,
 });

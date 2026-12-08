@@ -144,7 +144,13 @@ import {
   shouldPersistProviderEvent,
 } from "../../provider/EventNdjsonLogger.ts";
 import * as ProviderEventLoggers from "@t3tools/provider-core/server/ProviderEventLoggers";
-import { resolveCodexLaunchArgs } from "../../provider/codexLaunchArgs.ts";
+import { resolveCodexLaunchArgs, withCodexTokenLimits } from "../../provider/codexLaunchArgs.ts";
+import {
+  allowsMagiBlockingExec,
+  MAGI_EXEC_SERVER_NAME,
+  MAGI_EXEC_TIMEOUT_SECONDS,
+  MAGI_EXEC_TOOL_NAME,
+} from "@t3tools/provider-core/server/runtimeInstructions";
 import { mergeProviderInstanceEnvironment } from "@t3tools/provider-core/server/instanceEnvironment";
 import * as McpProviderSession from "@t3tools/provider-core/server/mcpSession";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
@@ -954,6 +960,7 @@ export const buildCodexTurnStartParams = Effect.fn("CodexAdapterV2.buildCodexTur
     readonly agentFeedback?: AgentFeedbackMode;
     readonly browserToolsAvailable?: boolean;
     readonly deviceToolsAvailable?: boolean;
+    readonly magiBlockingExecAvailable?: boolean;
     readonly subscriptionSharing?: boolean;
     readonly appContext?: ProviderAdapter.ProviderAdapterV2TurnInput["appContext"];
     /** Set only for a model that offers Cyber Access; custom models never do. */
@@ -1015,6 +1022,9 @@ export const buildCodexTurnStartParams = Effect.fn("CodexAdapterV2.buildCodexTur
               browser: input.browserToolsAvailable ?? true,
               device: input.deviceToolsAvailable ?? false,
               nativeSubagents: input.subscriptionSharing !== true,
+              magiBlockingExec:
+                input.magiBlockingExecAvailable === true &&
+                allowsMagiBlockingExec(input.runtimePolicy),
             },
           )
         : undefined;
@@ -1749,6 +1759,20 @@ const CODEX_T3_MCP_SERVERS: ReadonlySet<string> = new Set([
   CODEX_T3_DIRECT_MCP_SERVER,
 ]);
 const CODEX_DIRECT_ONLY_T3_TOOLS = ["t3_thread_wait", "delegate_task"];
+const CODEX_MAGI_EXEC_SERVER = MAGI_EXEC_SERVER_NAME;
+const CODEX_MAGI_EXEC_TOOLS = [MAGI_EXEC_TOOL_NAME];
+const CODEX_MAGI_EXEC_TOOL_TIMEOUT_SEC = MAGI_EXEC_TIMEOUT_SECONDS;
+
+function hasMagiExecServer(
+  mcpSession: McpProviderSession.McpProviderSessionConfig | undefined,
+  stdioMcpServers?: ReadonlyArray<string>,
+): boolean {
+  return (
+    (mcpSession?.tools?.servers.some((server) => server.name === CODEX_MAGI_EXEC_SERVER) ??
+      false) ||
+    (stdioMcpServers?.includes(CODEX_MAGI_EXEC_SERVER) ?? false)
+  );
+}
 
 /** Names of the stdio MCP servers in a `config/read` config, the ones Codex starts per thread. */
 function codexStdioMcpServerNames(mcpServers: unknown): ReadonlyArray<string> {
@@ -1787,6 +1811,9 @@ function codexThreadRuntimeParams(input: {
           http_headers: { Authorization: mcpSession.authorizationHeader },
         };
   const tools = mcpSession?.tools ?? McpProviderSession.EMPTY_MCP_PROVIDER_SESSION_TOOLS;
+  const allowMagiBlockingExec = allowsMagiBlockingExec(input.runtimePolicy);
+  const userHasMagiExec = tools.servers.some((server) => server.name === CODEX_MAGI_EXEC_SERVER);
+  const stdioHasMagiExec = (input.stdioMcpServers ?? []).includes(CODEX_MAGI_EXEC_SERVER);
   return {
     ...(input.runtimePolicy?.cwd == null ? {} : { cwd: input.runtimePolicy.cwd }),
     ...(input.modelSelection === undefined ? {} : { model: input.modelSelection.model }),
@@ -1802,18 +1829,30 @@ function codexThreadRuntimeParams(input: {
             [`shell_environment_policy.set.${PortScanner.AGENT_THREAD_ENV}`]: input.threadId,
             // Codex starts the user's stdio MCP servers per thread, outside the shell policy.
             ...Object.fromEntries(
-              (input.stdioMcpServers ?? []).map((name) => [
-                `mcp_servers.${name}.env.${PortScanner.AGENT_THREAD_ENV}`,
-                input.threadId,
-              ]),
+              (input.stdioMcpServers ?? [])
+                .filter((name) => name !== CODEX_MAGI_EXEC_SERVER || allowMagiBlockingExec)
+                .map((name) => [
+                  `mcp_servers.${name}.env.${PortScanner.AGENT_THREAD_ENV}`,
+                  input.threadId,
+                ]),
             ),
           }),
+      ...(!userHasMagiExec && stdioHasMagiExec
+        ? allowMagiBlockingExec
+          ? {
+              [`mcp_servers.${CODEX_MAGI_EXEC_SERVER}.enabled_tools`]: CODEX_MAGI_EXEC_TOOLS,
+              [`mcp_servers.${CODEX_MAGI_EXEC_SERVER}.omit_tools_from`]: ["code_mode", "deferred"],
+              [`mcp_servers.${CODEX_MAGI_EXEC_SERVER}.tool_timeout_sec`]:
+                CODEX_MAGI_EXEC_TOOL_TIMEOUT_SEC,
+            }
+          : { [`mcp_servers.${CODEX_MAGI_EXEC_SERVER}.enabled`]: false }
+        : {}),
       ...(t3Server === undefined
         ? {}
         : {
             // Override only T3's servers so launch-argument MCP servers survive;
             // the user's servers go in the same way, one key each.
-            ...codexUserMcpServers(tools.servers),
+            ...codexUserMcpServers(tools.servers, { allowMagiBlockingExec }),
             [`mcp_servers.${CODEX_T3_MCP_SERVER}`]: {
               ...t3Server,
               disabled_tools: CODEX_DIRECT_ONLY_T3_TOOLS,
@@ -1842,31 +1881,43 @@ function codexThreadRuntimeParams(input: {
 /** The user's MCP servers as `mcp_servers.<name>` keys, which leave other servers alone. */
 function codexUserMcpServers(
   servers: ReadonlyArray<ResolvedMcpServer>,
+  options?: { readonly allowMagiBlockingExec?: boolean },
 ): Record<string, Schema.Json> {
   return Object.fromEntries(
-    servers.map((server) => [
-      `mcp_servers.${server.name}`,
-      server.transport.type === "stdio"
-        ? {
-            command: server.transport.command,
-            args: [...server.transport.args],
-            env: mcpServerVariableRecord(server.transport.env),
-          }
-        : {
-            url: server.transport.url,
-            http_headers: mcpServerVariableRecord(server.transport.headers),
-            ...(server.transport.oauth === undefined
-              ? {}
-              : {
-                  oauth: {
-                    client_id: server.transport.oauth.clientId,
-                    ...(server.transport.oauth.clientSecret?.value
-                      ? { client_secret: server.transport.oauth.clientSecret.value }
-                      : {}),
-                  },
-                }),
-          },
-    ]),
+    servers.flatMap((server) => {
+      if (server.name === CODEX_MAGI_EXEC_SERVER && options?.allowMagiBlockingExec !== true) {
+        return [];
+      }
+      const config: Schema.Json =
+        server.transport.type === "stdio"
+          ? {
+              command: server.transport.command,
+              args: [...server.transport.args],
+              env: mcpServerVariableRecord(server.transport.env),
+              ...(server.name === CODEX_MAGI_EXEC_SERVER
+                ? {
+                    enabled_tools: CODEX_MAGI_EXEC_TOOLS,
+                    omit_tools_from: ["code_mode", "deferred"],
+                    tool_timeout_sec: CODEX_MAGI_EXEC_TOOL_TIMEOUT_SEC,
+                  }
+                : {}),
+            }
+          : {
+              url: server.transport.url,
+              http_headers: mcpServerVariableRecord(server.transport.headers),
+              ...(server.transport.oauth === undefined
+                ? {}
+                : {
+                    oauth: {
+                      client_id: server.transport.oauth.clientId,
+                      ...(server.transport.oauth.clientSecret?.value
+                        ? { client_secret: server.transport.oauth.clientSecret.value }
+                        : {}),
+                    },
+                  }),
+            };
+      return [[`mcp_servers.${server.name}`, config]];
+    }),
   );
 }
 
@@ -2206,7 +2257,10 @@ export const createCodexAdapterV2 = Effect.fn("CodexAdapterV2.createCodexAdapter
     enabled,
     binaryPath: expandHomePath(config.binaryPath, yield* HostProcess.HomeDirectory),
     homePath: homeLayout.effectiveHomePath ?? "",
-    launchArgs: codexHomeLaunchArgs(yield* Path.Path, homeLayout, config.launchArgs),
+    launchArgs: withCodexTokenLimits(
+      codexHomeLaunchArgs(yield* Path.Path, homeLayout, config.launchArgs),
+      config,
+    ),
   } satisfies CodexSettings;
 
   return yield* makeCodexAdapterV2({
@@ -2565,6 +2619,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
             new Set([...(pinnedStdioMcpServers.get(nativeThreadId) ?? []), ...names]),
           );
         };
+        const pinnedMagiBlockingExec = new Map<string, boolean>();
         /** Codex acceptForSession covers only the exact command or patch, not future commands. */
         const sessionApprovals = new Map<
           string,
@@ -6033,6 +6088,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
             const closing = threadClosings.get(payload.threadId);
             threadClosings.delete(payload.threadId);
             pinnedStdioMcpServers.delete(payload.threadId);
+            pinnedMagiBlockingExec.delete(payload.threadId);
             if (closing !== undefined) yield* Deferred.succeed(closing, undefined);
           }).pipe(
             Effect.andThen(
@@ -8428,24 +8484,33 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
             const stdioMcpServers =
               config === undefined ? undefined : codexStdioMcpServerNames(config.mcp_servers);
             const pinned = pinnedStdioMcpServers.get(threadId);
+            const allowMagiExec = allowsMagiBlockingExec(turnInput.runtimePolicy);
+            const pinnedMagiExec = pinnedMagiBlockingExec.get(threadId);
+            const magiExecConfigured = hasMagiExecServer(mcpSession, stdioMcpServers);
+            const magiExecModeChanged =
+              magiExecConfigured && pinnedMagiExec !== undefined && pinnedMagiExec !== allowMagiExec;
             if (
-              stdioMcpServers !== undefined &&
-              pinned !== undefined &&
-              [...pinned].some((name) => !stdioMcpServers.includes(name))
+              (stdioMcpServers !== undefined &&
+                pinned !== undefined &&
+                [...pinned].some((name) => !stdioMcpServers.includes(name))) ||
+              magiExecModeChanged
             ) {
-              // Only a fresh load drops the removed server's override. Like withLoadedThread,
-              // resume with the thread's saved model and cwd.
+              // Only a fresh load drops the removed server's override or switches magi-exec exposure.
+              // Like withLoadedThread, resume with the thread's saved model and cwd.
               yield* unsubscribeNativeThread(threadId);
               pinnedStdioMcpServers.delete(threadId);
-              yield* resumeNativeThread(threadId, stdioMcpServers, {
+              pinnedMagiBlockingExec.delete(threadId);
+              yield* resumeNativeThread(threadId, stdioMcpServers ?? [], {
                 excludeTurns: true,
                 ...codexThreadRuntimeParams({
                   threadId: turnInput.threadId,
                   mcpSession,
-                  stdioMcpServers,
+                  ...(stdioMcpServers === undefined ? {} : { stdioMcpServers }),
+                  runtimePolicy: turnInput.runtimePolicy,
                   reasoningEffort: codexReasoningEffort(models, turnInput.modelSelection),
                 }),
               }).pipe(withAppServerDeadline("thread/resume"));
+              pinnedMagiBlockingExec.set(threadId, allowMagiExec);
             }
             const turnStartParams = yield* buildCodexTurnStartParams({
               cyberAccess: codexCyberAccess(models, turnInput.modelSelection.model),
@@ -8458,6 +8523,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
               agentFeedback: turnInput.agentFeedback ?? "off",
               browserToolsAvailable: mcpSession?.browserToolsAvailable ?? true,
               deviceToolsAvailable: mcpSession?.capabilities?.has("device") ?? false,
+              magiBlockingExecAvailable: magiExecConfigured,
               subscriptionSharing: adapterOptions.resolveRuntime !== undefined,
               ...(turnInput.appContext === undefined ? {} : { appContext: turnInput.appContext }),
               ...(configuredReasoningSummary === undefined ? {} : { configuredReasoningSummary }),
@@ -8899,7 +8965,13 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                   })
                   .pipe(
                     Effect.tap((response) =>
-                      Effect.sync(() => pinStdioMcpServers(response.thread.id, stdioMcpServers)),
+                      Effect.sync(() => {
+                        pinStdioMcpServers(response.thread.id, stdioMcpServers);
+                        pinnedMagiBlockingExec.set(
+                          response.thread.id,
+                          allowsMagiBlockingExec(threadInput.runtimePolicy),
+                        );
+                      }),
                     ),
                   ),
               ),
@@ -9242,6 +9314,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
               if (unloadInput.archive === true) {
                 yield* client.request("thread/archive", { threadId: nativeThreadId });
                 pinnedStdioMcpServers.delete(nativeThreadId);
+                pinnedMagiBlockingExec.delete(nativeThreadId);
               } else {
                 const closing = yield* unsubscribeNativeThread(nativeThreadId);
                 if (unloadInput.awaitClosed === true) yield* Deferred.await(closing);
@@ -10211,6 +10284,12 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                 ),
               );
               pinStdioMcpServers(response.thread.id, stdioMcpServers);
+              if (threadInput.runtimePolicy !== undefined) {
+                pinnedMagiBlockingExec.set(
+                  response.thread.id,
+                  allowsMagiBlockingExec(threadInput.runtimePolicy),
+                );
+              }
               let forkedThread = response.thread;
               if (boundary.rollbackTurnCount > 0) {
                 const { historyMode } = yield* ensureInitialized.pipe(

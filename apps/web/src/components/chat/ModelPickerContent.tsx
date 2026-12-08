@@ -608,11 +608,36 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
         ) {
           continue;
         }
+        const formatCompactName = (rawName: string): { readonly name: string; readonly shortName?: string } => {
+          const sep = rawName.indexOf(" · ");
+          if (sep === -1) return { name: rawName };
+          const prefix = rawName.slice(0, sep).trim();
+          const modelPart = rawName.slice(sep + 3).trim();
+          if (!modelPart) return { name: rawName };
+          const shortPrefix = /codex|chatgpt/i.test(prefix)
+            ? "Codex"
+            : /claude|anthropic/i.test(prefix)
+              ? "Claude"
+              : /gemini|google|antigravity/i.test(prefix)
+                ? "Gemini"
+                : prefix.length > 14
+                  ? prefix.slice(0, 14)
+                  : prefix;
+          return {
+            name: `${modelPart} · ${shortPrefix}`,
+            shortName: modelPart,
+          };
+        };
+        const formatted = formatCompactName(model.name);
         seenKeys.add(key);
         out.push({
           slug: model.slug,
-          name: model.name,
-          ...(model.shortName ? { shortName: model.shortName } : {}),
+          name: formatted.name,
+          ...(model.shortName
+            ? { shortName: model.shortName }
+            : formatted.shortName
+              ? { shortName: formatted.shortName }
+              : {}),
           ...(model.subProvider ? { subProvider: model.subProvider } : {}),
           ...(model.badge ? { badge: model.badge } : {}),
           ...(model.isLegacy ? { isLegacy: true } : {}),

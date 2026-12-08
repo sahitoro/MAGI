@@ -238,7 +238,13 @@ import {
   T3_CODE_DEVICE_TOOL_INSTRUCTIONS_WITH_TOOL_SEARCH,
   T3_CODE_ORCHESTRATION_INSTRUCTIONS,
 } from "@t3tools/provider-core/server/orchestrationInstructions";
-import { buildRuntimeInstructions } from "@t3tools/provider-core/server/runtimeInstructions";
+import {
+  allowsMagiBlockingExec,
+  buildRuntimeInstructions,
+  MAGI_EXEC_SERVER_NAME,
+  MAGI_EXEC_TIMEOUT_MS,
+  MAGI_EXEC_TOOL_NAME,
+} from "@t3tools/provider-core/server/runtimeInstructions";
 import {
   mcpToolPresentation,
   normalizeMcpText,
@@ -2591,6 +2597,13 @@ const CLAUDE_BACKGROUND_WAIT_INSTRUCTIONS = `
 To wait for a background command or Monitor you started (tests, a build), call \`t3_background_wait\` with \`taskIds: ["<id>"]\` before ending your turn. Do not mark work you leave running, or PRs. Load deferred tools with ToolSearch first.
 `;
 
+const CLAUDE_BLOCKING_EXEC_INSTRUCTIONS = `
+
+### Long-running commands (${MAGI_EXEC_SERVER_NAME})
+
+For finite, non-interactive tests, builds, or scripts up to 10 minutes, use \`Bash\` with a \`timeout\` up to \`600000\` ms instead of polling. If a finite command may exceed 10 minutes, call \`${MAGI_EXEC_SERVER_NAME}\` \`${MAGI_EXEC_TOOL_NAME}\` directly once (load via ToolSearch first if deferred; omit \`timeout_ms\` to use the 30-minute default or pass up to \`7200000\` ms) or start it with \`run_in_background: true\` and wait with \`t3_background_wait\`. On Windows, prefer \`npm.cmd\` / \`pnpm.cmd\` instead of bare \`.ps1\` shims.
+`;
+
 // Claude 5.1+ returns text written before a tool call as a progress update, which the API
 // returns only as a summary.
 const CLAUDE_SEND_TO_USER_INSTRUCTIONS = `
@@ -2793,6 +2806,9 @@ export function makeClaudeQueryOptions(input: {
             ? ""
             : T3_CODE_ORCHESTRATION_INSTRUCTIONS +
               CLAUDE_BACKGROUND_WAIT_INSTRUCTIONS +
+              (input.mcpServers?.[MAGI_EXEC_SERVER_NAME] === undefined
+                ? ""
+                : CLAUDE_BLOCKING_EXEC_INSTRUCTIONS) +
               CLAUDE_SEND_TO_USER_INSTRUCTIONS +
               (deviceInstructions
                 ? `\n${T3_CODE_DEVICE_TOOL_INSTRUCTIONS_WITH_TOOL_SEARCH}\n`
@@ -2944,6 +2960,7 @@ export const CLAUDE_T3_MCP_TOOL_TIMEOUT_MS = 65 * 60 * 1_000;
 export function claudeMcpQueryOverrides(input: {
   readonly mcpSession: McpProviderSession.McpProviderSessionConfig | undefined;
   readonly readOnlySandbox: boolean;
+  readonly allowMagiBlockingExec?: boolean;
   readonly allowedTools?: ReadonlyArray<string>;
 }): {
   readonly allowedTools?: ReadonlyArray<string>;
@@ -2963,7 +2980,9 @@ export function claudeMcpQueryOverrides(input: {
   return {
     allowedTools: Array.from(new Set([...(input.allowedTools ?? []), ...mcpAllowedTools])),
     mcpServers: {
-      ...claudeUserMcpServers(tools.servers),
+      ...claudeUserMcpServers(tools.servers, {
+        allowMagiBlockingExec: input.allowMagiBlockingExec === true,
+      }),
       [CLAUDE_T3_MCP_SERVER]: {
         type: "http",
         url: session.endpoint,
@@ -2990,19 +3009,29 @@ export function claudeMcpQueryOverrides(input: {
 
 function claudeUserMcpServers(
   servers: ReadonlyArray<ResolvedMcpServer>,
+  options?: { readonly allowMagiBlockingExec?: boolean },
 ): NonNullable<ClaudeQueryOptions["mcpServers"]> {
   return Object.fromEntries(
-    servers.map((server) => [
-      server.name,
-      server.transport.type === "stdio"
-        ? {
-            type: "stdio" as const,
-            command: server.transport.command,
-            args: [...server.transport.args],
-            env: mcpServerVariableRecord(server.transport.env),
-          }
-        : claudeHttpMcpServer(server.transport),
-    ]),
+    servers
+      .filter(
+        (server) =>
+          server.name !== MAGI_EXEC_SERVER_NAME || options?.allowMagiBlockingExec === true,
+      )
+      .map((server) => {
+        const timeout = server.name === MAGI_EXEC_SERVER_NAME ? MAGI_EXEC_TIMEOUT_MS : undefined;
+        return [
+          server.name,
+          server.transport.type === "stdio"
+            ? {
+                type: "stdio" as const,
+                command: server.transport.command,
+                args: [...server.transport.args],
+                env: mcpServerVariableRecord(server.transport.env),
+                ...(timeout === undefined ? {} : { timeout }),
+              }
+            : claudeHttpMcpServer(server.transport, timeout),
+        ];
+      }),
   );
 }
 
@@ -3015,12 +3044,16 @@ type ClaudeHttpMcpServer = Extract<
  * The CLI reads a pre-registered OAuth client from `oauth` (`claude mcp add --client-id` writes
  * the same shape), though the SDK's config type does not list it yet.
  */
-function claudeHttpMcpServer(transport: Extract<ResolvedMcpServer["transport"], { type: "http" }>) {
+function claudeHttpMcpServer(
+  transport: Extract<ResolvedMcpServer["transport"], { type: "http" }>,
+  timeout?: number,
+) {
   const { oauth } = transport;
   return {
     type: "http" as const,
     url: transport.url,
     headers: mcpServerVariableRecord(transport.headers),
+    ...(timeout === undefined ? {} : { timeout }),
     ...(oauth === undefined
       ? {}
       : {
@@ -14416,6 +14449,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             mcpSession,
             readOnlySandbox:
               sandboxPolicyKindForClaudeRuntimePolicy(turnInput.runtimePolicy) === "readOnly",
+            allowMagiBlockingExec: allowsMagiBlockingExec(turnInput.runtimePolicy),
             ...(queryPolicy.allowedTools === undefined
               ? {}
               : { allowedTools: queryPolicy.allowedTools }),

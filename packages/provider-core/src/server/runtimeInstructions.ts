@@ -15,6 +15,49 @@ Link each PR you create, take over, or push to: link_pull_request, or link_pull_
 If available, call link_issue for each issue you take on or file, even via CLI; skip issues you only read.
 </pull_request_linking>`;
 
+/** Server name, tool name, and execution timeout shared across adapters for magi-exec. */
+export const MAGI_EXEC_SERVER_NAME = "magi-exec";
+export const MAGI_EXEC_TOOL_NAME = "run_blocking_command";
+// runner.ts allows up to 7200s execution; leave 60s headroom for process cleanup.
+export const MAGI_EXEC_TIMEOUT_SECONDS = 7_260;
+export const MAGI_EXEC_TIMEOUT_MS = MAGI_EXEC_TIMEOUT_SECONDS * 1_000;
+
+export function allowsMagiBlockingExec(
+  runtimePolicy:
+    | Pick<ProviderAdapterV2RuntimePolicy, "runtimeMode" | "approvalPolicy" | "sandboxPolicy">
+    | undefined,
+): boolean {
+  if (runtimePolicy === undefined || runtimePolicy.runtimeMode !== "full-access") {
+    return false;
+  }
+  if (runtimePolicy.approvalPolicy !== undefined) {
+    return false;
+  }
+  if (runtimePolicy.sandboxPolicy === undefined || runtimePolicy.sandboxPolicy === null) {
+    return true;
+  }
+  return (
+    typeof runtimePolicy.sandboxPolicy === "object" &&
+    Reflect.get(runtimePolicy.sandboxPolicy, "type") === "dangerFullAccess"
+  );
+}
+
+export const T3_CODE_BLOCKING_EXEC_INSTRUCTIONS = [
+  "## Blocking command execution (magi-exec)",
+  "- For finite, non-interactive tests, builds, scripts, or compute jobs that may take over ~30s, call `magi-exec` `run_blocking_command` directly once and wait for its result instead of polling with short shell waits.",
+  "- Omit `timeout_ms` to use the 30-minute default unless you specifically need another limit (up to 7200000 ms); do not guess a short cap like 180000 ms for slow tests or builds.",
+  "- On Windows, invoke `npm.cmd` / `pnpm.cmd` (or `executable` + `args`) instead of bare `.ps1` shims.",
+  "- Keep quick commands (<~30s), interactive commands, dev servers, and file watchers on the regular shell.",
+  "- Do not bundle unrelated commands into one `run_blocking_command` call.",
+].join("\n");
+
+export const T3_CODE_NATIVE_WAIT_INSTRUCTIONS = [
+  "## Long-running commands",
+  "- For finite, non-interactive tests, builds, scripts, or compute jobs, run the command with `run_command` and wait for completion instead of polling in loops.",
+  "- If `run_command` moves the command to the background, end your turn (call no more tools) and wait for its completion notification instead of polling status or running `sleep` loops.",
+  "- On Windows, invoke `npm.cmd` / `pnpm.cmd` (or run `node` directly) instead of bare `.ps1` shims.",
+].join("\n");
+
 /** Omit model and effort when the harness manages them dynamically. */
 export function buildRuntimeInstructions(runtime: {
   readonly harness: string;
@@ -26,6 +69,8 @@ export function buildRuntimeInstructions(runtime: {
   readonly pullRequestLinking?: boolean;
   /** Adds the folder list of a multi-folder thread. */
   readonly runtimePolicy?: Pick<ProviderAdapterV2RuntimePolicy, "cwd" | "workspace"> | undefined;
+  /** Optional guidance for non-polling execution of slow commands. */
+  readonly blockingExec?: "magi-exec" | "native-wait" | undefined;
 }): string {
   const harness = toSingleLine(runtime.harness);
   const model = toSingleLine(runtime.model ?? "");
@@ -40,11 +85,21 @@ export function buildRuntimeInstructions(runtime: {
   const feedback = feedbackLine ? `\n${feedbackLine}` : "";
   const workspace =
     runtime.runtimePolicy === undefined ? "" : buildWorkspaceInstructions(runtime.runtimePolicy);
+  const blocking =
+    runtime.blockingExec === "magi-exec"
+      ? T3_CODE_BLOCKING_EXEC_INSTRUCTIONS
+      : runtime.blockingExec === "native-wait"
+        ? T3_CODE_NATIVE_WAIT_INSTRUCTIONS
+        : "";
   const linked =
     runtime.pullRequestLinking === false
       ? runtimeInfo
       : `${runtimeInfo}\n\n${PULL_REQUEST_LINKING_INSTRUCTIONS}`;
-  return [linked + feedback, ...(workspace === "" ? [] : [workspace])].join("\n\n");
+  return [
+    linked + feedback,
+    ...(blocking === "" ? [] : [blocking]),
+    ...(workspace === "" ? [] : [workspace]),
+  ].join("\n\n");
 }
 
 function toSingleLine(value: string): string {

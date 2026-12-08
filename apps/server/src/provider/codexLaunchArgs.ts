@@ -11,6 +11,20 @@ export const resolveCodexLaunchArgs = (
   return override?.trim() ? override : launchArgs?.trim() ? launchArgs : "";
 };
 
+/** Appends the token-limit settings after the free-form arguments, so a filled field wins. */
+export const withCodexTokenLimits = (
+  launchArgs: string,
+  limits: { readonly autoCompactTokenLimit: string; readonly toolOutputTokenLimit: string },
+) =>
+  [
+    launchArgs,
+    limits.autoCompactTokenLimit &&
+      `-c model_auto_compact_token_limit=${limits.autoCompactTokenLimit}`,
+    limits.toolOutputTokenLimit && `-c tool_output_token_limit=${limits.toolOutputTokenLimit}`,
+  ]
+    .filter(Boolean)
+    .join(" ");
+
 const codexLaunchArgv = (launchArgs?: string): ReadonlyArray<string> => tokenizeCliArgs(launchArgs);
 
 export const codexUsesStrictConfig = (launchArgs?: string) =>

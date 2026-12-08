@@ -6,12 +6,44 @@ import { describe, it } from "vite-plus/test";
 
 import {
   codexAppServerArgs,
+  withCodexTokenLimits,
   codexExecLaunchArgs,
   codexMcpListLaunchArgs,
   resolveCodexLaunchArgs,
 } from "./codexLaunchArgs.ts";
 
 const decodeCodexSettings = Schema.decodeUnknownSync(CodexSettings);
+
+describe("withCodexTokenLimits", () => {
+  it("adds only the filled limits, after the launch arguments", () => {
+    const empty = { autoCompactTokenLimit: "", toolOutputTokenLimit: "" };
+    NodeAssert.strictEqual(withCodexTokenLimits("", empty), "");
+    NodeAssert.strictEqual(withCodexTokenLimits("--strict-config", empty), "--strict-config");
+    NodeAssert.deepStrictEqual(
+      codexAppServerArgs(
+        withCodexTokenLimits("-c model_auto_compact_token_limit=1", {
+          autoCompactTokenLimit: "60000",
+          toolOutputTokenLimit: "4000",
+        }),
+      ).slice(-6),
+      [
+        "-c",
+        "model_auto_compact_token_limit=1",
+        "-c",
+        "model_auto_compact_token_limit=60000",
+        "-c",
+        "tool_output_token_limit=4000",
+      ],
+    );
+  });
+
+  it("rejects values that are not a token count", () => {
+    const decode = Schema.decodeUnknownSync(CodexSettings);
+    NodeAssert.strictEqual(decode({}).autoCompactTokenLimit, "");
+    NodeAssert.throws(() => decode({ autoCompactTokenLimit: "60k" }));
+    NodeAssert.throws(() => decode({ toolOutputTokenLimit: "4000 --yolo" }));
+  });
+});
 
 describe("codexAppServerArgs", () => {
   it.each([

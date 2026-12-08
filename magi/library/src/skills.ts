@@ -219,9 +219,13 @@ function sameFolder(a: string, b: string): boolean {
 }
 
 /** What linking every library skill into each agent's skills folder would do. */
-export function planSync(root: string, targets: readonly SkillTarget[]): SyncAction[] {
+export function planSync(
+  root: string,
+  targets: readonly SkillTarget[],
+  sourceDir = layout(root).skills,
+): SyncAction[] {
   const actions: SyncAction[] = [];
-  const library = scanSkills(layout(root).skills);
+  const library = scanSkills(sourceDir);
   for (const target of targets) {
     for (const skill of library) {
       const path = join(target.dir, skill.name);
@@ -256,7 +260,7 @@ export function planSync(root: string, targets: readonly SkillTarget[]): SyncAct
 export function applySync(
   root: string,
   actions: readonly SyncAction[],
-  options: { replace: boolean; now?: Date },
+  options: { replace: boolean; now?: Date; sourceDir?: string },
 ): { linked: string[]; backedUp: string[] } {
   const { skills, backups } = layout(root);
   const stamp = (options.now ?? new Date()).toISOString().replace(/[:.]/g, "-");
@@ -272,7 +276,7 @@ export function applySync(
       backedUp.push(backup);
     }
     mkdirSync(join(action.path, ".."), { recursive: true });
-    symlinkSync(join(skills, action.name), action.path, "junction");
+    symlinkSync(join(options.sourceDir ?? skills, action.name), action.path, "junction");
     linked.push(action.path);
   }
   return { linked, backedUp };

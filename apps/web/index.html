@@ -6,14 +6,15 @@
       name="viewport"
       content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content"
     />
-    <meta name="theme-color" content="#000000" />
-    <link rel="icon" href="/favicon.ico" sizes="48x48" />
-    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <meta name="theme-color" content="#0d0908" />
+    <link rel="icon" type="image/png" href="/magi-192.png?v=magi3" />
+    <link rel="icon" href="/favicon.ico?v=magi3" sizes="48x48" />
+    <link rel="apple-touch-icon" href="/magi-192.png?v=magi3" />
     <link rel="manifest" href="/manifest.webmanifest" />
     <script>
       (() => {
         const LIGHT_BACKGROUND = "#f1f3f7";
-        const DARK_BACKGROUND = "#131722";
+        const DARK_BACKGROUND = "#0d0908";
         const CUSTOM_THEMES_STORAGE_KEY = "t3code:themes:v1";
         const ENVIRONMENT_THEMES_STORAGE_KEY = "t3code:environment-themes:v1";
         const THEME_FOLLOW_SYSTEM_STORAGE_KEY = "t3code:theme-follow-system";
@@ -60,10 +61,80 @@
               chrome: "#f8f9fb",
             },
             dark: {
-              background: "#131722",
-              foreground: "#edf0f7",
-              accent: "#f2c477",
-              chrome: "#171c29",
+              background: "#0d0908",
+              foreground: "#f4e7d7",
+              accent: "#f5b777",
+              chrome: "#150e0c",
+            },
+          },
+          nerv: {
+            light: {
+              background: "#f4f3ef",
+              foreground: "#1c1917",
+              accent: "#c2510a",
+              chrome: "#fbfaf7",
+            },
+            dark: {
+              background: "#090a0d",
+              foreground: "#f3eee5",
+              accent: "#ff8a24",
+              chrome: "#101217",
+            },
+          },
+          wille: {
+            light: {
+              background: "#f2f6fb",
+              foreground: "#0f213a",
+              accent: "#0c63b5",
+              chrome: "#f8fbff",
+            },
+            dark: {
+              background: "#070d17",
+              foreground: "#eaf3ff",
+              accent: "#4cc2ff",
+              chrome: "#0c1524",
+            },
+          },
+          eva01: {
+            light: {
+              background: "#f5f3fa",
+              foreground: "#221636",
+              accent: "#5e35b1",
+              chrome: "#fbfaff",
+            },
+            dark: {
+              background: "#0d0914",
+              foreground: "#f1ecfa",
+              accent: "#6ef07a",
+              chrome: "#140e20",
+            },
+          },
+          eva00: {
+            light: {
+              background: "#f5f6f8",
+              foreground: "#162033",
+              accent: "#1d5fb8",
+              chrome: "#fbfcfd",
+            },
+            dark: {
+              background: "#0b0e14",
+              foreground: "#f0f3f8",
+              accent: "#f6c445",
+              chrome: "#121721",
+            },
+          },
+          eva02: {
+            light: {
+              background: "#faf4f4",
+              foreground: "#2b1216",
+              accent: "#b8292f",
+              chrome: "#fffafa",
+            },
+            dark: {
+              background: "#12080a",
+              foreground: "#f7ecec",
+              accent: "#ff6b4a",
+              chrome: "#1b0c0f",
             },
           },
           "t3-chat": {
@@ -148,6 +219,11 @@
           "light",
           "dark",
           "magi",
+          "nerv",
+          "wille",
+          "eva01",
+          "eva00",
+          "eva02",
           "t3-chat",
           "grove",
           "ocean",
@@ -710,8 +786,8 @@
   <body>
     <div id="root">
       <div id="boot-shell">
-        <div id="boot-shell-card" aria-label="T3 Code splash screen">
-          <img id="boot-shell-logo" src="/apple-touch-icon.png" alt="T3 Code" />
+        <div id="boot-shell-card" aria-label="MAGI splash screen">
+          <img id="boot-shell-logo" src="/magi-192.png?v=magi3" alt="MAGI" />
           <p id="boot-shell-progress" role="status" aria-live="polite"></p>
         </div>
       </div>

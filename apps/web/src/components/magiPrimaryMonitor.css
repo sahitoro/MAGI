@@ -1,0 +1,284 @@
+.pm-root {
+  --pm-mono: "Cascadia Mono", Consolas, "SFMono-Regular", "Liberation Mono", monospace;
+  --pm-mincho: "EVA-Matisse Standard", "EVA-Matisse Classic", "Yu Mincho", "Hiragino Mincho ProN", Georgia, serif;
+  width: 100%;
+  background: #080707;
+  color: #eee0cf;
+  border: 1px solid #713026;
+  padding: 14px 16px 12px;
+}
+
+.pm-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  border-bottom: 1px solid #713026;
+  padding: 0 0 10px;
+}
+
+.pm-header h1 {
+  font-family: var(--pm-mincho);
+  font-weight: 900;
+  font-size: 26px;
+  margin: 0;
+  color: #f0b16c;
+  letter-spacing: 0.07em;
+  line-height: 1.15;
+}
+
+.pm-header small {
+  font: 11px var(--pm-mono);
+  letter-spacing: 0.16em;
+  color: #a96951;
+  margin-left: 12px;
+}
+
+.pm-screen {
+  position: relative;
+  background: #030303;
+  overflow: hidden;
+  border-bottom: 1px solid #713026;
+}
+
+.pm-screen svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  --outline: #e74733;
+  --panel: #11151b;
+  --label: #e9e0d6;
+  --number: #f5eee3;
+  --banner: #1d100b;
+  --mesh: #b82c22;
+}
+
+.pm-mono {
+  font-family: var(--pm-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.pm-jp {
+  font-family: var(--pm-mincho);
+  font-weight: 900;
+}
+
+.pm-hex {
+  cursor: pointer;
+  outline: none;
+}
+
+.pm-hex .outer {
+  fill: var(--panel);
+  stroke: var(--outline);
+  stroke-width: 2.4;
+  transition: stroke 0.15s, stroke-width 0.15s;
+}
+
+.pm-hex .inner {
+  fill: none;
+  stroke: var(--outline);
+  stroke-width: 1;
+  opacity: 0.82;
+}
+
+.pm-hex:hover .outer,
+.pm-hex:focus-visible .outer,
+.pm-hex.selected .outer {
+  stroke: #ffd28c;
+  stroke-width: 4;
+}
+
+.pm-hex:hover .inner,
+.pm-hex:focus-visible .inner,
+.pm-hex.selected .inner {
+  stroke: #ffd28c;
+}
+
+.pm-hex .label {
+  fill: var(--label);
+  font-size: 17px;
+  font-weight: 800;
+}
+
+.pm-hex .number {
+  fill: var(--number);
+  font-size: 39px;
+  font-weight: 900;
+}
+
+.pm-hex .sub {
+  fill: var(--label);
+  font-size: 10px;
+  letter-spacing: 1.6px;
+  opacity: 0.85;
+}
+
+.pm-hex .mark {
+  fill: var(--outline);
+}
+
+.pm-hex.run { --outline: #409cf5; --panel: #11151b; --label: #9bcaff; }
+.pm-hex.wait { --outline: #f4c83b; --panel: #11151b; --label: #ffe095; }
+.pm-hex.done { --outline: #39d59b; --panel: #11151b; --label: #83e8bf; }
+.pm-hex.fail { --outline: #fa4357; --panel: #11151b; --label: #ffa0a8; }
+.pm-hex.fail .number { fill: #f86a50; }
+.pm-hex.cli { --outline: #f04436; --panel: #070505; --label: #f04436; --number: #f04436; }
+.pm-hex.cli .label { font-size: 22px; font-weight: 900; }
+.pm-hex.cli .number { font-size: 34px; }
+
+.pm-banner .outer {
+  fill: #210b08;
+  stroke: #ef4933;
+  stroke-width: 3;
+}
+
+.pm-banner .inner {
+  stroke: #bd3524;
+  stroke-width: 1.2;
+  fill: none;
+}
+
+.pm-banner .title {
+  fill: #f08b43;
+  font-size: 32px;
+  letter-spacing: 0;
+}
+
+.pm-banner .sub {
+  fill: #d78a57;
+  font-size: 10px;
+  letter-spacing: 1.5px;
+}
+
+.pm-banner .stripe {
+  fill: url(#pmHazard);
+  opacity: 1;
+}
+
+.pm-wire {
+  stroke: var(--mesh, #b82c22);
+  fill: none;
+  stroke-width: 0.85;
+  opacity: 0.48;
+}
+
+.pm-wirepoint {
+  fill: #f3532e;
+  opacity: 0.7;
+}
+
+.pm-provider {
+  cursor: pointer;
+  outline: none;
+}
+
+.pm-provider.codex {
+  --provider-bg: #112d49;
+  --provider-border: #64a7e5;
+  --provider-name: #9cd0ff;
+  --provider-muted: #8faeca;
+}
+
+.pm-provider.claudeAgent {
+  --provider-bg: #391715;
+  --provider-border: #d9624c;
+  --provider-name: #ffab83;
+  --provider-muted: #ca9380;
+}
+
+.pm-provider.antigravity {
+  --provider-bg: #2b1d44;
+  --provider-border: #a58ae7;
+  --provider-name: #c8f18e;
+  --provider-muted: #b6a5d2;
+}
+
+.pm-provider .frame {
+  fill: var(--provider-bg);
+  stroke: var(--provider-border);
+  stroke-width: 1.8;
+  transition: stroke 0.15s, stroke-width 0.15s;
+}
+
+.pm-provider .frame-inner {
+  fill: none;
+  stroke: var(--provider-border);
+  stroke-width: 0.65;
+  opacity: 0.55;
+  pointer-events: none;
+}
+
+.pm-provider:hover .frame,
+.pm-provider:focus-visible .frame {
+  stroke: var(--provider-name);
+  stroke-width: 3;
+}
+
+.pm-provider .brand {
+  fill: var(--provider-name);
+  font-weight: 800;
+  font-size: 23px;
+}
+
+.pm-provider .status {
+  fill: #4ed6a1;
+  font-size: 11px;
+}
+
+.pm-provider .status.offline {
+  fill: #e75d4e;
+}
+
+.pm-provider .status.pending {
+  fill: #dbb85c;
+}
+
+.pm-provider .quota {
+  font-size: 11px;
+  fill: var(--provider-muted);
+}
+
+.pm-provider .pct {
+  font-size: 15px;
+  fill: #f4eee5;
+  font-weight: 800;
+}
+
+.pm-provider .seg {
+  fill: #38c893;
+}
+
+.pm-provider .seg.warn {
+  fill: #eeb047;
+}
+
+.pm-provider .seg.low {
+  fill: #f03323;
+}
+
+.pm-provider .seg.empty {
+  fill: #080a10;
+  opacity: 0.55;
+}
+
+.pm-provider-stripe {
+  fill: var(--provider-border);
+  opacity: 0.68;
+}
+
+.pm-footer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 12px;
+  padding-top: 10px;
+  font: 11px var(--pm-mono);
+  color: #9e6450;
+  letter-spacing: 0.06em;
+}
+
+.pm-footer strong {
+  color: #54cc9b;
+}

@@ -2,8 +2,11 @@ import { assert, describe, it } from "@effect/vitest";
 
 import {
   AGENT_FEEDBACK_INSTRUCTIONS,
+  allowsMagiBlockingExec,
   buildRuntimeInstructions,
   PULL_REQUEST_LINKING_INSTRUCTIONS,
+  T3_CODE_BLOCKING_EXEC_INSTRUCTIONS,
+  T3_CODE_NATIVE_WAIT_INSTRUCTIONS,
 } from "./runtimeInstructions.ts";
 
 describe("buildRuntimeInstructions", () => {
@@ -153,5 +156,44 @@ describe("buildRuntimeInstructions", () => {
     assert.isAbove(shown, 0);
     assert.include(block, `\n- Not listed: ${128 - shown} more\n</workspace_folders>`);
     assert.isBelow(new TextEncoder().encode(block).length, 4000);
+  });
+
+  it("checks full-access policy for allowsMagiBlockingExec and emits blockingExec guidance", () => {
+    assert.isFalse(allowsMagiBlockingExec(undefined));
+    assert.isFalse(allowsMagiBlockingExec({ runtimeMode: "approval-required" }));
+    assert.isFalse(allowsMagiBlockingExec({ runtimeMode: "auto" }));
+    assert.isFalse(
+      allowsMagiBlockingExec({ runtimeMode: "full-access", approvalPolicy: "never" }),
+    );
+    assert.isFalse(
+      allowsMagiBlockingExec({
+        runtimeMode: "full-access",
+        sandboxPolicy: { type: "workspaceWrite" },
+      }),
+    );
+    assert.isTrue(allowsMagiBlockingExec({ runtimeMode: "full-access" }));
+    assert.isTrue(
+      allowsMagiBlockingExec({
+        runtimeMode: "full-access",
+        sandboxPolicy: { type: "dangerFullAccess" },
+      }),
+    );
+
+    assert.include(
+      buildRuntimeInstructions({
+        harness: "Hermes",
+        pullRequestLinking: false,
+        blockingExec: "magi-exec",
+      }),
+      T3_CODE_BLOCKING_EXEC_INSTRUCTIONS,
+    );
+    assert.include(
+      buildRuntimeInstructions({
+        harness: "Antigravity",
+        pullRequestLinking: false,
+        blockingExec: "native-wait",
+      }),
+      T3_CODE_NATIVE_WAIT_INSTRUCTIONS,
+    );
   });
 });

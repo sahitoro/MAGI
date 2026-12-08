@@ -939,6 +939,81 @@ describe("ClaudeAdapterV2 MCP query overrides", () => {
       readOnlyToolNames,
     );
   });
+
+  it("gates magi-exec on full-access and sets an extended MCP tool timeout", () => {
+    const mcpSession: McpProviderSession.McpProviderSessionConfig = {
+      ...mcpSessionFor(ThreadId.make("thread-claude-magi-exec")),
+      tools: {
+        servers: [
+          {
+            name: "magi-exec",
+            transport: {
+              type: "stdio",
+              command: "node",
+              args: ["exec-mcp/cli.ts"],
+              env: [],
+            },
+          },
+          {
+            name: "notes",
+            transport: {
+              type: "stdio",
+              command: "npx",
+              args: ["-y", "notes-mcp"],
+              env: [],
+            },
+          },
+        ],
+        disabledSkills: [],
+        fingerprint: "magi-exec",
+      },
+    };
+
+    const restricted = ClaudeAdapterV2.claudeMcpQueryOverrides({
+      mcpSession,
+      readOnlySandbox: false,
+      allowMagiBlockingExec: false,
+    });
+    assert.notProperty(restricted.mcpServers ?? {}, "magi-exec");
+    assert.property(restricted.mcpServers ?? {}, "notes");
+
+    const fullAccess = ClaudeAdapterV2.claudeMcpQueryOverrides({
+      mcpSession,
+      readOnlySandbox: false,
+      allowMagiBlockingExec: true,
+    });
+    assert.deepEqual(fullAccess.mcpServers?.["magi-exec"], {
+      type: "stdio",
+      command: "node",
+      args: ["exec-mcp/cli.ts"],
+      env: {},
+      timeout: 7_260_000,
+    });
+
+    const instanceId = ProviderInstanceId.make("claudeAgent");
+    const withMagiExecPrompt = ClaudeAdapterV2.makeClaudeQueryOptions({
+      modelSelection: { instanceId, model: "claude-haiku-5-5" },
+      nativeThreadId: "native-magi-exec",
+      resume: false,
+      cwd: "/workspace",
+      mcpServers: fullAccess.mcpServers,
+    });
+    const withoutMagiExecPrompt = ClaudeAdapterV2.makeClaudeQueryOptions({
+      modelSelection: { instanceId, model: "claude-haiku-5-5" },
+      nativeThreadId: "native-no-magi-exec",
+      resume: false,
+      cwd: "/workspace",
+      mcpServers: restricted.mcpServers,
+    });
+    const readAppend = (prompt: typeof withMagiExecPrompt.systemPrompt) =>
+      typeof prompt === "object" && prompt !== null && "append" in prompt
+        ? prompt.append
+        : undefined;
+    const withPromptAppend = readAppend(withMagiExecPrompt.systemPrompt);
+    const withoutPromptAppend = readAppend(withoutMagiExecPrompt.systemPrompt);
+    assert.include(withPromptAppend ?? "", "run_blocking_command");
+    assert.notInclude(withoutPromptAppend ?? "", "run_blocking_command");
+  });
 });
 
 describe("ClaudeAdapterV2 SDK warnings", () => {

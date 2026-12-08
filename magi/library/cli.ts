@@ -5,6 +5,9 @@ import { parseArgs } from "node:util";
 
 import { ensureEnv, envCommands, planEnv, readEnvs } from "./src/env.ts";
 import { serve } from "./src/mcpServer.ts";
+import { openVaultIndex } from "./src/vaultIndex.ts";
+import { decideProposal, listProposals } from "./src/proposals.ts";
+import { activateSkill, adoptSkill } from "./src/skillVersions.ts";
 import { layout, libraryRoot, skillSources, skillTargets } from "./src/paths.ts";
 import {
   applyImport,
@@ -21,12 +24,18 @@ const USAGE = `MAGI Library — スキル・知識・開発環境の正本を1�
   init [--from-maestro <Maestroのフォルダ>]   正本フォルダを作る（既定 ~/MAGI-library）
   skills status                              各エージェントのスキルと、同名で中身の違うものを一覧
   skills import [--apply]                    既存のスキルを正本へコピー（元は変更しない）
-  skills sync [--apply] [--replace] [--target claude,codex,antigravity]
+  skills sync [--apply] [--replace] [--approved] [--target claude,codex,antigravity]
                                              正本の各スキルを各エージェントの skills へリンク
   env plan <名前>                            env/envs.json の環境の状態と実行予定のコマンド
   env ensure <名前> [--apply]                環境を作成・更新（t3.json の Setup から呼ぶ）
   mcp-config                                 T3 Code の settings.json に書く mcpServers の例
   serve                                      MCP サーバー（stdio）として起動
+  serve --proposal-author <ID>               共有情報の閲覧と候補提出を提供
+  serve --index <memory-fts5.sqlite>         Vault の知識索引も検索（memory daemon が作成）
+  proposals list                             共有候補と判断状況を表示
+  proposals approve|reject <ID> --reviewer <名前> --verification <根拠> --apply
+  skills adopt <候補SKILL.md またはスキルフォルダ> --reviewer <名前> --verification <根拠> --apply
+  skills activate <名前> <SHA-256> --apply    採用済みの版へ切替
 
 --apply を付けない限り、何も書き換えません。`;
 
@@ -36,15 +45,20 @@ const { values, positionals } = parseArgs({
     root: { type: "string" },
     apply: { type: "boolean", default: false },
     replace: { type: "boolean", default: false },
+    approved: { type: "boolean", default: false },
     target: { type: "string" },
     "from-maestro": { type: "string" },
+    "proposal-author": { type: "string" },
+    index: { type: "string" },
+    reviewer: { type: "string" },
+    verification: { type: "string" },
     help: { type: "boolean", short: "h", default: false },
   },
 });
 
 const root = values.root ? resolve(values.root) : libraryRoot();
 const paths = layout(root);
-const [command, sub, arg] = positionals;
+const [command, sub, arg, extra] = positionals;
 const dryRunNote = () => {
   if (!values.apply) console.log("\n（確認のみ。実行するには --apply を付けてください）");
 };
@@ -119,7 +133,8 @@ function skillsImport() {
 function skillsSync() {
   const wanted = values.target?.split(",").map((value) => value.trim());
   const targets = skillTargets().filter((target) => !wanted || wanted.includes(target.id));
-  const actions = planSync(root, targets);
+  const sourceDir = values.approved ? join(root, "approved-skills") : paths.skills;
+  const actions = planSync(root, targets, sourceDir);
   for (const action of actions) {
     if (action.kind === "link") console.log(`  リンク作成  ${action.target}  ${action.name}`);
     if (action.kind === "blocked") {
@@ -139,7 +154,7 @@ function skillsSync() {
     console.log("既存ありは触りません。正本で置き換えるなら --replace（元は backups/ へ移動）。");
   }
   if (values.apply) {
-    const result = applySync(root, actions, { replace: values.replace });
+    const result = applySync(root, actions, { replace: values.replace, sourceDir });
     console.log(`リンクを作成しました: ${result.linked.length} 件`);
     if (result.backedUp.length > 0) console.log(`退避しました: ${result.backedUp.length} 件`);
   }
@@ -173,11 +188,12 @@ function mcpConfig() {
   const cli = fileURLToPath(import.meta.url);
   console.log(
     JSON.stringify(
-      {
-        mcpServers: {
-          "magi-library": { command: process.execPath, args: [cli, "serve", "--root", root] },
+      { mcpServers: {
+        "magi-library": {
+          enabled: true,
+          transport: { type: "stdio", command: process.execPath, args: [cli, "serve", "--root", root] },
         },
-      },
+      } },
       null,
       2,
     ),
@@ -193,9 +209,36 @@ try {
   else if (command === "skills" && sub === "status") skillsStatus();
   else if (command === "skills" && sub === "import") skillsImport();
   else if (command === "skills" && sub === "sync") skillsSync();
+  else if (command === "skills" && sub === "adopt") {
+    if (!arg || !values.reviewer || !values.verification || !values.apply) {
+      throw new Error("候補SKILL.md、--reviewer、--verification、--apply を指定してください。");
+    }
+    console.log(JSON.stringify(adoptSkill(root, resolve(arg), {
+      reviewer: values.reviewer, verification: values.verification,
+    })));
+  } else if (command === "skills" && sub === "activate") {
+    if (!arg || !extra || !values.apply) throw new Error("名前、SHA-256、--apply を指定してください。");
+    activateSkill(root, arg, extra);
+  }
   else if (command === "env") env();
   else if (command === "mcp-config") mcpConfig();
-  else if (command === "serve") serve(root);
+  else if (command === "serve") {
+    // T3 starts MCP servers in the thread's workspace, which scopes the vault's project notes.
+    const vault = values.index ? openVaultIndex(resolve(values.index), process.cwd()) : undefined;
+    serve(root, values["proposal-author"]?.trim() || undefined, vault);
+  }
+  else if (command === "proposals" && sub === "list") {
+    console.log(JSON.stringify(listProposals(root), null, 2));
+  } else if (command === "proposals" && (sub === "approve" || sub === "reject")) {
+    if (!arg || !values.reviewer || !values.verification || !values.apply) {
+      throw new Error("候補ID、--reviewer、--verification、--apply を指定してください。");
+    }
+    decideProposal(root, arg, {
+      outcome: sub,
+      reviewer: values.reviewer,
+      verification: values.verification,
+    });
+  }
   else {
     console.error(USAGE);
     process.exitCode = 2;

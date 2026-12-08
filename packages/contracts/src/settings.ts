@@ -555,7 +555,7 @@ export const ClientSettingsSchema = Schema.Struct({
   ),
   proactivePanelsEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   showSkillsInSlashMenu: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
-  boringSidebarEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  boringSidebarEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   boringSidebarMultilineRows: Schema.Boolean.pipe(
     Schema.withDecodingDefault(Effect.succeed(false)),
   ),
@@ -746,6 +746,8 @@ export function makeProviderSettingsSchema<const Fields extends Schema.Struct.Fi
   );
 }
 
+const CODEX_TOKEN_LIMIT_PATTERN = /^(?:|[1-9]\d{2,6})$/;
+
 export const CodexSettings = makeProviderSettingsSchema(
   {
     setupMode: Schema.optionalKey(Schema.Literals(["managed", "existing"])).pipe(
@@ -792,13 +794,58 @@ export const CodexSettings = makeProviderSettingsSchema(
         description: "Additional CLI arguments passed to codex app-server on session start.",
       }),
     ),
+    autoCompactTokenLimit: TrimmedString.check(Schema.isPattern(CODEX_TOKEN_LIMIT_PATTERN)).pipe(
+      Schema.withDecodingDefault(Effect.succeed("")),
+      Schema.annotateKey({
+        title: "自動圧縮しきい値（トークン）",
+        description:
+          "この量を超えると Codex が会話を圧縮します。目安は 40000〜120000。空欄は Codex の既定値。新しいセッションから有効。",
+        providerSettingsForm: { placeholder: "60000", clearWhenEmpty: "omit" },
+      }),
+    ),
+    toolOutputTokenLimit: TrimmedString.check(Schema.isPattern(CODEX_TOKEN_LIMIT_PATTERN)).pipe(
+      Schema.withDecodingDefault(Effect.succeed("")),
+      Schema.annotateKey({
+        title: "ツール出力上限（トークン）",
+        description:
+          "ツール1回の出力のうち会話に残す上限。目安は 2000〜16000。空欄は Codex の既定値。",
+        providerSettingsForm: { placeholder: "4000", clearWhenEmpty: "omit" },
+      }),
+    ),
+    autoSessionRefresh: Schema.Boolean.pipe(
+      Schema.withDecodingDefault(Effect.succeed(false)),
+      Schema.annotateKey({
+        title: "作業の区切りでセッションを自動更新",
+        description:
+          "magi-refresh スキルが区切りで切替を判定します。全エージェント共通の設定です。",
+        providerSettingsForm: { control: "switch" },
+      }),
+    ),
+    saveKnowledge: Schema.Boolean.pipe(
+      Schema.withDecodingDefault(Effect.succeed(true)),
+      Schema.annotateKey({
+        title: "Obsidian に知識を保存",
+        description:
+          "オフにすると、提出された知識を Library に書かず待機させます。全エージェント共通の設定です。",
+        providerSettingsForm: { control: "switch" },
+      }),
+    ),
     customModels: Schema.Array(CustomModelSetting).pipe(
       Schema.withDecodingDefault(Effect.succeed([])),
       Schema.annotateKey({ providerSettingsForm: { hidden: true } }),
     ),
   },
   {
-    order: ["binaryPath", "homePath", "shadowHomePath", "launchArgs"],
+    order: [
+      "binaryPath",
+      "homePath",
+      "shadowHomePath",
+      "launchArgs",
+      "autoCompactTokenLimit",
+      "toolOutputTokenLimit",
+      "autoSessionRefresh",
+      "saveKnowledge",
+    ],
   },
 );
 export type CodexSettings = typeof CodexSettings.Type;

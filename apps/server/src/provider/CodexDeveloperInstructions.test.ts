@@ -79,6 +79,30 @@ describe("Codex device context", () => {
   });
 });
 
+describe("Codex blocking exec context", () => {
+  it("adds blocking exec guidance only when magiBlockingExec is enabled and keeps within per-entry budget", () => {
+    const withAll = buildCodexAdditionalContext(
+      { model: "gpt-6-luna", reasoningEffort: "low" },
+      { browser: true, device: true, magiBlockingExec: true },
+    );
+    const toolsText = withAll.t3_code_tools?.value ?? "";
+    NodeAssert.ok(toolsText.includes("magi-exec"));
+    NodeAssert.ok(toolsText.includes("run_blocking_command"));
+    NodeAssert.ok(toolsText.includes("regular shell"));
+    NodeAssert.ok(
+      Buffer.byteLength(toolsText, "utf8") <= CODEX_ADDITIONAL_CONTEXT_VALUE_MAX_BYTES,
+    );
+
+    const withoutBlockingExec = buildCodexAdditionalContext(
+      { model: "gpt-6-luna", reasoningEffort: "low" },
+      { browser: true, device: true, magiBlockingExec: false },
+    );
+    const defaultText = withoutBlockingExec.t3_code_tools?.value ?? "";
+    NodeAssert.ok(!defaultText.includes("run_blocking_command"));
+    NodeAssert.ok(!defaultText.includes("magi-exec"));
+  });
+});
+
 function runtimeInstructions(runtime: Parameters<typeof buildCodexAdditionalContext>[0]) {
   return buildCodexAdditionalContext(runtime).t3_code_runtime!.value;
 }

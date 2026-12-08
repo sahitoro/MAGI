@@ -34,6 +34,20 @@ describe("ProviderSettingsForm helpers", () => {
     ]);
   });
 
+  it("renders every boolean Codex setting as a switch and stores a turned-off default", () => {
+    const codex = providerClients.get(ProviderDriverKind.make("codex"))!;
+    const fields = deriveProviderSettingsFields(codex);
+    const switches = fields.filter((field) => field.control === "switch");
+
+    expect(switches.map((field) => [field.key, field.defaultBooleanValue])).toEqual([
+      ["autoSessionRefresh", false],
+      ["saveKnowledge", true],
+    ]);
+    expect(nextProviderConfigWithFieldValue({}, switches[1]!, false)).toEqual({
+      saveKnowledge: false,
+    });
+  });
+
   it("preserves unknown config keys while omitting empty configurable fields", () => {
     const opencode = providerClients.get(ProviderDriverKind.make("opencode"));
     expect(opencode).toBeDefined();

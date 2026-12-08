@@ -1,6 +1,9 @@
 import type { AgentFeedbackMode } from "@t3tools/contracts";
 import type { V2TurnStartParams__AdditionalContextEntry } from "effect-codex-app-server/schema";
-import { buildRuntimeInstructions } from "@t3tools/provider-core/server/runtimeInstructions";
+import {
+  buildRuntimeInstructions,
+  T3_CODE_BLOCKING_EXEC_INSTRUCTIONS,
+} from "@t3tools/provider-core/server/runtimeInstructions";
 
 import {
   T3_CODE_BROWSER_TOOL_INSTRUCTIONS,
@@ -11,10 +14,13 @@ import {
 /** Codex silently truncates additionalContext values over 1,000 tokens, counted as UTF-8 bytes / 4. */
 export const CODEX_ADDITIONAL_CONTEXT_VALUE_MAX_BYTES = 4_000;
 
+export { T3_CODE_BLOCKING_EXEC_INSTRUCTIONS };
+
 export interface T3CodeToolAvailability {
   readonly browser: boolean;
   readonly device: boolean;
   readonly nativeSubagents?: boolean;
+  readonly magiBlockingExec?: boolean;
 }
 
 const normalizeAvailability = (
@@ -27,6 +33,7 @@ const toolInstructions = (tools: T3CodeToolAvailability): string =>
   [
     tools.browser ? T3_CODE_BROWSER_TOOL_INSTRUCTIONS : "",
     tools.device ? T3_CODE_DEVICE_TOOL_INSTRUCTIONS : "",
+    tools.magiBlockingExec ? T3_CODE_BLOCKING_EXEC_INSTRUCTIONS : "",
   ]
     .filter(Boolean)
     .join("\n\n");

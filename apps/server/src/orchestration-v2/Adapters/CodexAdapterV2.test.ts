@@ -352,6 +352,57 @@ describe("CodexAdapterV2 runtime policy", () => {
       assert.isDefined(withT3.additionalContext?.["t3_code_runtime"]);
     }),
   );
+
+  it.effect("includes blocking exec instructions only when available and full-access permits it", () =>
+    Effect.gen(function* () {
+      const modelSelection = { instanceId: ProviderInstanceId.make("codex"), model: "gpt-6-luna" };
+      const build = (
+        runtimeMode: "approval-required" | "auto-accept-edits" | "auto" | "full-access",
+        options?: {
+          readonly magiBlockingExecAvailable?: boolean;
+          readonly sandboxPolicy?: { readonly type: "workspaceWrite" | "dangerFullAccess" };
+        },
+      ) =>
+        CodexAdapterV2.buildCodexTurnStartParams({
+          nativeThreadId: `native-exec-${runtimeMode}`,
+          codexInput: [{ type: "text", text: "run tests" }],
+          runtimePolicy: {
+            runtimeMode,
+            interactionMode: "default",
+            cwd: "/work/app",
+            ...(options?.sandboxPolicy === undefined ? {} : { sandboxPolicy: options.sandboxPolicy }),
+          },
+          modelSelection,
+          hasT3Mcp: true,
+          magiBlockingExecAvailable: options?.magiBlockingExecAvailable ?? true,
+        });
+
+      const allowed = yield* build("full-access");
+      assert.include(allowed.additionalContext?.["t3_code_tools"]?.value, "run_blocking_command");
+
+      const unavailable = yield* build("full-access", { magiBlockingExecAvailable: false });
+      assert.notInclude(
+        unavailable.additionalContext?.["t3_code_tools"]?.value ?? "",
+        "run_blocking_command",
+      );
+
+      for (const mode of ["approval-required", "auto-accept-edits", "auto"] as const) {
+        const restricted = yield* build(mode);
+        assert.notInclude(
+          restricted.additionalContext?.["t3_code_tools"]?.value ?? "",
+          "run_blocking_command",
+        );
+      }
+
+      const downgradedSandbox = yield* build("full-access", {
+        sandboxPolicy: { type: "workspaceWrite" },
+      });
+      assert.notInclude(
+        downgradedSandbox.additionalContext?.["t3_code_tools"]?.value ?? "",
+        "run_blocking_command",
+      );
+    }),
+  );
 });
 
 describe("CodexAdapterV2 native protocol logging", () => {
@@ -3710,6 +3761,133 @@ describe("CodexAdapterV2 post-settle continuation", () => {
         ),
       ),
     ),
+  );
+
+  it.effect(
+    "configures magi-exec as a direct blocking tool with extended timeout only in full-access",
+    () =>
+      Effect.gen(function* () {
+        const scenario = "magi-exec-config";
+        const mcpSessions = yield* McpProviderSessions.McpProviderSessions;
+        const servers = [
+          {
+            name: "magi-exec",
+            transport: {
+              type: "stdio" as const,
+              command: "node",
+              args: ["C:/magi/exec-mcp/cli.ts"],
+              env: [{ name: "ELECTRON_RUN_AS_NODE", value: "1", sensitive: false }],
+            },
+          },
+          {
+            name: "linear",
+            transport: {
+              type: "http" as const,
+              url: "https://mcp.linear.app/mcp",
+              headers: [{ name: "Authorization", value: "Bearer lin", sensitive: true }],
+            },
+          },
+        ];
+        yield* mcpSessions.set({
+          environmentId: EnvironmentId.make("environment-magi-exec"),
+          threadId: ThreadId.make(`thread-${scenario}`),
+          providerSessionId: `provider-session-${scenario}`,
+          providerInstanceId: ProviderInstanceId.make("codex"),
+          endpoint: "http://127.0.0.1:43124/mcp",
+          authorizationHeader: "Bearer secret-codex-token",
+          browserToolsAvailable: true,
+          tools: {
+            servers,
+            disabledSkills: [],
+            fingerprint: "magi-exec-a",
+          },
+        });
+        const restrictedThreadId = ThreadId.make(`thread-${scenario}-restricted`);
+        yield* mcpSessions.set({
+          environmentId: EnvironmentId.make("environment-magi-exec"),
+          threadId: restrictedThreadId,
+          providerSessionId: `provider-session-${scenario}`,
+          providerInstanceId: ProviderInstanceId.make("codex"),
+          endpoint: "http://127.0.0.1:43124/mcp",
+          authorizationHeader: "Bearer secret-codex-token",
+          browserToolsAvailable: true,
+          tools: {
+            servers,
+            disabledSkills: [],
+            fingerprint: "magi-exec-a",
+          },
+        });
+
+        const preamble = codexReplayPreamble({
+          nativeThreadId: "magi-exec-full-thread",
+          nativeTurnId: "unused",
+          prompt: "unused",
+        }).slice(0, 5);
+        const restrictedStart = codexReplayPreamble({
+          nativeThreadId: "magi-exec-restricted-thread",
+          nativeTurnId: "unused",
+          prompt: "unused",
+        })
+          .slice(3, 5)
+          .map((entry) => withReplayRequestId(entry, 3));
+
+        const threadConfigs: Array<Record<string, unknown>> = [];
+        const harness = yield* makeCodexReplayHarness(
+          makeCodexReplayTranscript({
+            scenario,
+            entries: [...preamble, ...restrictedStart],
+          }),
+          () => Effect.void,
+          (method, params) =>
+            Effect.sync(() => {
+              if (method === "thread/start" && Predicate.isObject(params) && Predicate.isObject(params["config"])) {
+                threadConfigs.push(params["config"] as Record<string, unknown>);
+              }
+            }),
+        );
+
+        yield* harness.runtime.ensureThread({
+          threadId: restrictedThreadId,
+          modelSelection: CODEX_TEST_MODEL_SELECTION,
+          runtimePolicy: ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+            runtimeMode: "approval-required",
+            interactionMode: "default",
+            cwd: "/workspace",
+          }),
+        });
+
+        assert.equal(threadConfigs.length, 2);
+        const fullAccessConfig = threadConfigs[0]!;
+        assert.deepEqual(fullAccessConfig["mcp_servers.magi-exec"], {
+          command: "node",
+          args: ["C:/magi/exec-mcp/cli.ts"],
+          env: { ELECTRON_RUN_AS_NODE: "1" },
+          enabled_tools: ["run_blocking_command"],
+          omit_tools_from: ["code_mode", "deferred"],
+          tool_timeout_sec: 7_260,
+        });
+        assert.deepEqual(fullAccessConfig["mcp_servers.linear"], {
+          url: "https://mcp.linear.app/mcp",
+          http_headers: { Authorization: "Bearer lin" },
+        });
+
+        const restrictedConfig = threadConfigs[1]!;
+        assert.isUndefined(restrictedConfig["mcp_servers.magi-exec"]);
+        assert.deepEqual(restrictedConfig["mcp_servers.linear"], {
+          url: "https://mcp.linear.app/mcp",
+          http_headers: { Authorization: "Bearer lin" },
+        });
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(
+          Layer.mergeAll(
+            IdAllocator.layer,
+            McpProviderSessions.layer,
+            NodeServices.layer,
+            NodeCrypto.layer,
+          ),
+        ),
+      ),
   );
 
   // regression: #15839 launch-arg MCP servers survive the thread's t3-code server

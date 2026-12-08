@@ -24,10 +24,15 @@ import {
   type ThemeHalves,
   T3_CHAT_THEME,
   EMBER_THEME,
+  EVA00_THEME,
+  EVA01_THEME,
+  EVA02_THEME,
   GROVE_THEME,
   IRIS_THEME,
   MAGI_THEME,
+  NERV_THEME,
   OCEAN_THEME,
+  WILLE_THEME,
 } from "../../themePalette";
 import {
   AlertDialog,
@@ -58,6 +63,11 @@ import { T, useGT, plural, part } from "gt-react";
 
 const MAINTAINER_THEMES: ReadonlyArray<ThemeDefinition> = [
   MAGI_THEME,
+  NERV_THEME,
+  WILLE_THEME,
+  EVA01_THEME,
+  EVA00_THEME,
+  EVA02_THEME,
   T3_CHAT_THEME,
   GROVE_THEME,
   OCEAN_THEME,

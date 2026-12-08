@@ -50,6 +50,66 @@ describe("acpMcpContext", () => {
       url: `${endpoint}/up/notes`,
     });
   });
+
+  it("exposes magi-exec only when allowMagiBlockingExec is true", () => {
+    const endpoint = "http://127.0.0.1:3773/mcp";
+    const session = {
+      environmentId: EnvironmentId.make("environment"),
+      threadId: ThreadId.make("thread"),
+      providerSessionId: "session",
+      providerInstanceId: ProviderInstanceId.make("hermes"),
+      endpoint,
+      authorizationHeader: "Bearer session",
+      browserToolsAvailable: false,
+      tools: {
+        servers: [
+          {
+            name: McpServerName.make("magi-exec"),
+            transport: {
+              type: "stdio" as const,
+              command: "node",
+              args: ["exec-mcp/cli.ts"],
+              env: [],
+            },
+          },
+          {
+            name: McpServerName.make("notes"),
+            transport: {
+              type: "stdio" as const,
+              command: "npx",
+              args: ["-y", "notes-mcp"],
+              env: [],
+            },
+          },
+        ],
+        disabledSkills: [],
+        fingerprint: "",
+      },
+    };
+    const restricted = acpMcpContext(
+      session,
+      { command: "/usr/bin/t3", entrypoint: undefined },
+      true,
+      undefined,
+      undefined,
+    );
+    expect(restricted.servers.map((server) => server.name)).toEqual(["t3-code", "notes"]);
+    expect(restricted.acpServers.map((server) => server.name)).toEqual(["t3-code", "notes"]);
+    expect(restricted.httpServers.map((server) => server.name)).toEqual(["t3-code", "notes"]);
+
+    const fullAccess = acpMcpContext(
+      session,
+      { command: "/usr/bin/t3", entrypoint: undefined },
+      true,
+      undefined,
+      undefined,
+      undefined,
+      { allowMagiBlockingExec: true },
+    );
+    expect(fullAccess.servers.map((server) => server.name)).toEqual(["t3-code", "magi-exec", "notes"]);
+    expect(fullAccess.acpServers.map((server) => server.name)).toEqual(["t3-code", "magi-exec", "notes"]);
+    expect(fullAccess.httpServers.map((server) => server.name)).toEqual(["t3-code", "magi-exec", "notes"]);
+  });
 });
 
 describe("acpUnnamedTextEndsInsideCode", () => {

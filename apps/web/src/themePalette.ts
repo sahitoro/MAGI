@@ -10,11 +10,16 @@ import { converter, parse } from "culori/fn";
 import {
   BUILT_IN_THEMES,
   EMBER_THEME,
+  EVA00_THEME,
+  EVA01_THEME,
+  EVA02_THEME,
   GROVE_THEME,
   IRIS_THEME,
   MAGI_THEME,
+  NERV_THEME,
   OCEAN_THEME,
   T3_CHAT_THEME,
+  WILLE_THEME,
   T3_CODE_LIGHT_THEME_COLORS,
   T3_CODE_DARK_THEME_COLORS,
   RESERVED_THEME_IDS,
@@ -38,7 +43,20 @@ import { applyThemeBackground } from "./themeBackground";
 import { applyThemeCss } from "./themeCss";
 import { themeServerEnvironmentThemesAtom } from "./state/server";
 
-export { EMBER_THEME, GROVE_THEME, IRIS_THEME, MAGI_THEME, OCEAN_THEME, T3_CHAT_THEME, THEME_COLOR_ROLES };
+export {
+  EMBER_THEME,
+  EVA00_THEME,
+  EVA01_THEME,
+  EVA02_THEME,
+  GROVE_THEME,
+  IRIS_THEME,
+  MAGI_THEME,
+  NERV_THEME,
+  OCEAN_THEME,
+  T3_CHAT_THEME,
+  WILLE_THEME,
+  THEME_COLOR_ROLES,
+};
 export type { ThemeAppearance, ThemeColorRole, ThemeColors, ThemeDefinition, ThemeVariants };
 
 const T3_CHAT_THEME_ID = "t3-chat" as const;
