@@ -560,7 +560,7 @@ def acquire_lock(config: Config):
 def default_config(args: argparse.Namespace) -> Config:
     base = Path(os.environ.get("MAGI_HERMES_BASE_DIR") or Path(__file__).resolve().parents[3] / ".hermes-magi")
     return Config(db=Path(args.db or base / "userdata" / "statev2.sqlite"),
-                  vault=Path(args.vault or Path.home() / "Documents" / "Library" / "magi"),
+                  vault=Path(args.vault or os.environ.get("MAGI_VAULT_DIR") or Path(r"G:\マイドライブ\Library\magi")),
                   data=Path(args.data or base / "memory-archive"))
 
 

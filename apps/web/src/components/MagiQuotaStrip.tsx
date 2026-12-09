@@ -379,30 +379,33 @@ export function MagiQuotaStrip() {
         className="relative z-20 shrink-0 border-b border-border bg-card/95 text-foreground backdrop-blur-xs"
       >
         {/* Top bar aligned with --workspace-topbar-height so fixed PanelLayoutControls sit cleanly in the right gutter */}
-        <div className="flex min-h-[var(--workspace-topbar-height)] flex-wrap items-center justify-between gap-x-3 gap-y-1.5 px-4 py-1.5 pr-40 group-data-[sidebar-state=collapsed]/sidebar-wrapper:pl-12">
+        <div className="flex min-h-[var(--workspace-topbar-height)] flex-nowrap items-center justify-between gap-x-1.5 py-1 pr-28 pl-11 sm:flex-wrap sm:gap-x-3 sm:gap-y-1.5 sm:px-4 sm:py-1.5 sm:pr-40 sm:group-data-[sidebar-state=collapsed]/sidebar-wrapper:pl-12">
           {compact ? (
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+            <div className="flex min-w-0 flex-nowrap items-center gap-x-2 overflow-hidden sm:flex-wrap sm:gap-x-4 sm:gap-y-1">
               {MAGI_PROVIDERS.map((slot) => {
                 const provider = byDriver.get(slot.driver);
                 const windows = provider?.usageLimits?.windows ?? [];
                 const visibleWindows = selectStripWindows(slot.driver, windows);
                 return (
-                  <div key={slot.driver} className="inline-flex items-center gap-2 text-xs">
+                  <div
+                    key={slot.driver}
+                    className="inline-flex shrink-0 items-center gap-1 text-xs sm:gap-2"
+                  >
                     <Link
                       to="/settings/providers"
-                      className="inline-flex h-5 items-center gap-1 rounded-[3px] border bg-background px-1.5 font-mono text-[9.5px] font-bold"
+                      className="inline-flex h-5 items-center gap-1 rounded-[3px] border bg-background px-1 font-mono text-[9.5px] font-bold sm:px-1.5"
                       style={{
                         borderColor: slot.accentHex,
                         color: slot.accentHex,
                       }}
                       title={`${slot.label} の設定を開く`}
                     >
-                      <ProviderLogo driver={slot.driver} className="size-3 shrink-0" />
+                      <ProviderLogo driver={slot.driver} className="hidden size-3 shrink-0 sm:inline-block" />
                       <span>{slot.shortCode}</span>
                     </Link>
                     {visibleWindows.length > 0 ? (
                       <div className="inline-flex items-center gap-2">
-                        {visibleWindows.map((win) => {
+                        {visibleWindows.map((win, winIndex) => {
                           const remaining =
                             win.resetsAt && Date.parse(win.resetsAt) <= nowMs
                               ? null
@@ -410,11 +413,15 @@ export function MagiQuotaStrip() {
                           return (
                             <span
                               key={win.id}
-                              className="inline-flex items-baseline gap-1"
+                              className={
+                                winIndex === 0
+                                  ? "inline-flex items-baseline gap-1"
+                                  : "hidden items-baseline gap-1 sm:inline-flex"
+                              }
                               title={`${shortWindowLabel(win)} / リセット ${formatTokyoDate(win.resetsAt)}`}
                             >
                               <DigitalPercent remaining={remaining} compact />
-                              <span className="text-[10px] text-muted-foreground">
+                              <span className="hidden text-[10px] text-muted-foreground sm:inline">
                                 {countdownText(win.resetsAt, nowMs).replace(/^あと\s*/, "")}
                               </span>
                             </span>
@@ -424,7 +431,7 @@ export function MagiQuotaStrip() {
                     ) : (
                       <Link
                         to="/settings/providers"
-                        className="text-[11px] text-muted-foreground hover:text-foreground"
+                        className="hidden text-[11px] text-muted-foreground hover:text-foreground sm:inline"
                       >
                         {providerStatusText(provider)}
                       </Link>
@@ -434,16 +441,16 @@ export function MagiQuotaStrip() {
               })}
             </div>
           ) : (
-            <div className="flex items-center gap-2 font-mono text-[10.5px] font-semibold tracking-[0.14em] text-muted-foreground uppercase">
-              <span className="inline-block size-1.5 rounded-full bg-primary" aria-hidden="true" />
-              <span>MAGI QUOTA MONITOR</span>
+            <div className="flex min-w-0 items-center gap-2 truncate font-mono text-[10.5px] font-semibold tracking-[0.14em] text-muted-foreground uppercase">
+              <span className="inline-block size-1.5 shrink-0 rounded-full bg-primary" aria-hidden="true" />
+              <span className="truncate">MAGI QUOTA MONITOR</span>
             </div>
           )}
-          <div className="flex flex-wrap items-center gap-1.5">
+          <div className="flex shrink-0 flex-wrap items-center gap-1.5">
             <button
               type="button"
               onClick={() => setMonitorOpen(true)}
-              className="inline-flex items-center gap-1 rounded-[3px] border border-border bg-secondary px-2 py-0.5 text-[11px] font-medium text-primary hover:border-primary/60 hover:bg-accent"
+              className="hidden items-center gap-1 rounded-[3px] border border-border bg-secondary px-2 py-0.5 text-[11px] font-medium text-primary hover:border-primary/60 hover:bg-accent sm:inline-flex"
             >
               <ActivityIcon className="size-3" />
               主モニター
@@ -451,7 +458,7 @@ export function MagiQuotaStrip() {
             <button
               type="button"
               onClick={() => setLibraryOpen(true)}
-              className="inline-flex items-center gap-1 rounded-[3px] border border-border bg-secondary px-2 py-0.5 text-[11px] font-medium text-primary hover:border-primary/60 hover:bg-accent"
+              className="hidden items-center gap-1 rounded-[3px] border border-border bg-secondary px-2 py-0.5 text-[11px] font-medium text-primary hover:border-primary/60 hover:bg-accent sm:inline-flex"
             >
               <BookOpenIcon className="size-3" />
               Library / スキル
@@ -459,7 +466,7 @@ export function MagiQuotaStrip() {
             <button
               type="button"
               onClick={() => setUsageDetailOpen(true)}
-              className="inline-flex items-center gap-1 rounded-[3px] border border-border bg-secondary px-2 py-0.5 text-[11px] font-medium text-primary hover:border-primary/60 hover:bg-accent"
+              className="hidden items-center gap-1 rounded-[3px] border border-border bg-secondary px-2 py-0.5 text-[11px] font-medium text-primary hover:border-primary/60 hover:bg-accent sm:inline-flex"
             >
               詳細を開く ↗
             </button>
@@ -467,9 +474,10 @@ export function MagiQuotaStrip() {
               type="button"
               onClick={toggleCompact}
               aria-expanded={!compact}
-              className="inline-flex items-center gap-1 rounded-[3px] border border-border bg-secondary px-2 py-0.5 text-[11px] font-medium text-muted-foreground hover:border-primary/60 hover:text-foreground"
+              aria-label={compact ? "MAGI メニューを展開" : "MAGI メニューを折りたたむ"}
+              className="inline-flex items-center gap-1 rounded-[3px] border border-border bg-secondary px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground hover:border-primary/60 hover:text-foreground sm:px-2"
             >
-              <span>{compact ? "展開" : "折りたたむ"}</span>
+              <span className="hidden sm:inline">{compact ? "展開" : "折りたたむ"}</span>
               {compact ? (
                 <ChevronDownIcon className="size-3" />
               ) : (
@@ -481,7 +489,33 @@ export function MagiQuotaStrip() {
 
         {/* Expanded Quota cards */}
         {!compact ? (
-          <div className="grid grid-cols-1 gap-2 px-4 pb-2.5 sm:grid-cols-3">
+          <>
+            <div className="flex flex-wrap items-center gap-1.5 px-3 pb-2 sm:hidden">
+              <button
+                type="button"
+                onClick={() => setMonitorOpen(true)}
+                className="inline-flex items-center gap-1 rounded-[3px] border border-border bg-secondary px-2 py-0.5 text-[11px] font-medium text-primary hover:border-primary/60 hover:bg-accent"
+              >
+                <ActivityIcon className="size-3" />
+                主モニター
+              </button>
+              <button
+                type="button"
+                onClick={() => setLibraryOpen(true)}
+                className="inline-flex items-center gap-1 rounded-[3px] border border-border bg-secondary px-2 py-0.5 text-[11px] font-medium text-primary hover:border-primary/60 hover:bg-accent"
+              >
+                <BookOpenIcon className="size-3" />
+                Library / スキル
+              </button>
+              <button
+                type="button"
+                onClick={() => setUsageDetailOpen(true)}
+                className="inline-flex items-center gap-1 rounded-[3px] border border-border bg-secondary px-2 py-0.5 text-[11px] font-medium text-primary hover:border-primary/60 hover:bg-accent"
+              >
+                詳細を開く ↗
+              </button>
+            </div>
+            <div className="grid grid-cols-1 gap-2 px-4 pb-2.5 sm:grid-cols-3">
             {MAGI_PROVIDERS.map((slot) => {
               const provider = byDriver.get(slot.driver);
               const windows = provider?.usageLimits?.windows ?? [];
@@ -573,6 +607,7 @@ export function MagiQuotaStrip() {
               );
             })}
           </div>
+          </>
         ) : null}
       </div>
 
