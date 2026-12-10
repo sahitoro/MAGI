@@ -1,0 +1,4 @@
+.stage/
+.kit/
+dist/
+node_modules/

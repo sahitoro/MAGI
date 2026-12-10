@@ -1,0 +1,52 @@
+MAGI デスクトップ版 ― はじめにお読みください
+=============================================
+
+MAGI は、Codex・Claude Code・Antigravity をひとつの画面で使う
+ローカル専用のアプリです。会話や設定はすべて自分の PC に保存されます。
+
+
+■ 1. インストール
+
+【Windows】
+  A. インストーラー版：MAGI-Setup-x.x.x-x64.exe を実行
+  B. ZIP 版：ZIP を好きな場所に展開し、中の MAGI.exe を実行
+
+  ※ 初回は「Windows によって PC が保護されました」と表示されます。
+     「詳細情報」→「実行」を押してください（署名していないアプリのため）。
+
+【Mac】
+  1. MAGI-x.x.x-arm64.dmg（Apple シリコン）または -x64.dmg（Intel）を開く
+  2. MAGI を「アプリケーション」フォルダへドラッグ
+  3. 初回だけ、MAGI を右クリック →「開く」→「開く」
+     それでも開けない場合はターミナルで次を実行：
+       xattr -dr com.apple.quarantine /Applications/MAGI.app
+
+
+■ 2. 事前に必要なもの（どれか 1 つ以上）
+
+  MAGI 自体に Node.js などは不要ですが、AI を動かすには
+  以下の CLI を「自分のアカウント」で入れてログインしておく必要があります。
+
+  - Codex CLI（ChatGPT アカウント）
+  - Claude Code（Claude アカウント）
+  - Antigravity（Google アカウント）
+
+  インストール後、各 CLI で一度ログインしてから MAGI を起動してください。
+
+
+■ 3. データの保存場所
+
+  会話・設定 :  ホームフォルダの .magi
+                 （Windows: C:\Users\<名前>\.magi  /  Mac: ~/.magi）
+  アプリ設定 :  Windows: %APPDATA%\MAGI Desktop
+                 Mac    : ~/Library/Application Support/MAGI Desktop
+
+  アンインストールしても会話データは残ります。不要なら上のフォルダを削除してください。
+
+
+■ 4. うまく動かないとき
+
+  - 「MAGI 起動エラー」が出る → ほかの MAGI が起動していないか確認し、PC を再起動
+  - AI が応答しない → その CLI にログイン済みか確認（ターミナルで codex / claude を実行）
+  - ポートを変えたい → アプリ設定フォルダに magi.json を作成：
+        { "port": 3780 }

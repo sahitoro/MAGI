@@ -1,0 +1,33 @@
+# GitHub Actions: build MAGI for macOS without owning a Mac.
+# Put the extracted Mac build kit at the repo root, copy this file to .github/workflows/build-mac.yml,
+# push to a PRIVATE repository, then open Actions -> "Build MAGI (macOS)" -> Run workflow.
+name: Build MAGI (macOS)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-14 # Apple silicon
+            arch: arm64
+          - runner: macos-13 # Intel
+            arch: x64
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Build
+        run: bash packaging/build-mac.sh --arch ${{ matrix.arch }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MAGI-mac-${{ matrix.arch }}
+          path: |
+            packaging/dist/*.dmg
+            packaging/dist/*.zip
+          if-no-files-found: error

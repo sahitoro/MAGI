@@ -1,0 +1,13 @@
+{
+  "name": "magi-packaging",
+  "private": true,
+  "version": "3.0.1",
+  "description": "MAGI - local-only multi-agent workspace",
+  "author": "MAGI",
+  "type": "module",
+  "scripts": {
+    "stage": "node stage.mjs",
+    "dist": "node build.mjs"
+  },
+  "electronVersion": "45.5.0"
+}
