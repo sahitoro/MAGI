@@ -1,4 +1,4 @@
-// Local-only fork (MAGIv3 / Maestro): external telemetry is permanently removed.
+// Local-only fork (MAGIv3): external telemetry is permanently removed.
 // Preserves the AnalyticsService Effect Context interface as a pure No-op so
 // callers continue to compile and run without sending any data externally.
 import * as Context from "effect/Context";

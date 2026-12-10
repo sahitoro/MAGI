@@ -5,6 +5,7 @@ import { parseArgs } from "node:util";
 
 import { ensureEnv, envCommands, planEnv, readEnvs } from "./src/env.ts";
 import { serve } from "./src/mcpServer.ts";
+import { setExtraSkillDirs } from "./src/knowledge.ts";
 import { openVaultIndex } from "./src/vaultIndex.ts";
 import { decideProposal, listProposals } from "./src/proposals.ts";
 import { activateSkill, adoptSkill } from "./src/skillVersions.ts";
@@ -21,7 +22,7 @@ import {
 const USAGE = `MAGI Library — スキル・知識・開発環境の正本を1か所で管理し、各エージェントへ配る
 
 使い方: node magi/library/cli.ts <コマンド> [--root <フォルダ>]
-  init [--from-maestro <Maestroのフォルダ>]   正本フォルダを作る（既定 ~/MAGI-library）
+  init [--from-magi-v2 <MAGIv2のフォルダ>]     正本フォルダを作る（既定 ~/MAGI-library）
   skills status                              各エージェントのスキルと、同名で中身の違うものを一覧
   skills import [--apply]                    既存のスキルを正本へコピー（元は変更しない）
   skills sync [--apply] [--replace] [--approved] [--target claude,codex,antigravity]
@@ -31,6 +32,7 @@ const USAGE = `MAGI Library — スキル・知識・開発環境の正本を1�
   mcp-config                                 T3 Code の settings.json に書く mcpServers の例
   serve                                      MCP サーバー（stdio）として起動
   serve --proposal-author <ID>               共有情報の閲覧と候補提出を提供
+  serve --skills-dir <フォルダ>               skills_list に追加するスキルフォルダ（複数指定可）
   serve --index <memory-fts5.sqlite>         Vault の知識索引も検索（memory daemon が作成）
   proposals list                             共有候補と判断状況を表示
   proposals approve|reject <ID> --reviewer <名前> --verification <根拠> --apply
@@ -47,9 +49,11 @@ const { values, positionals } = parseArgs({
     replace: { type: "boolean", default: false },
     approved: { type: "boolean", default: false },
     target: { type: "string" },
+    "from-magi-v2": { type: "string" },
     "from-maestro": { type: "string" },
     "proposal-author": { type: "string" },
     index: { type: "string" },
+    "skills-dir": { type: "string", multiple: true },
     reviewer: { type: "string" },
     verification: { type: "string" },
     help: { type: "boolean", short: "h", default: false },
@@ -73,10 +77,10 @@ function init() {
       `${JSON.stringify({ envs: { default: { python: "3.12", requirements: [] } } }, null, 2)}\n`,
     );
   }
-  const maestro = values["from-maestro"];
-  if (maestro) {
-    const source = join(resolve(maestro), "shared", "knowledge");
-    const destination = join(paths.knowledge, "maestro");
+  const legacyMagi = values["from-magi-v2"] ?? values["from-maestro"];
+  if (legacyMagi) {
+    const source = join(resolve(legacyMagi), "shared", "knowledge");
+    const destination = join(paths.knowledge, "magi-v2");
     if (!existsSync(source)) throw new Error(`見つかりません: ${source}`);
     if (existsSync(destination)) {
       console.log(`既にあるため取り込みません: ${destination}`);
@@ -225,6 +229,7 @@ try {
   else if (command === "serve") {
     // T3 starts MCP servers in the thread's workspace, which scopes the vault's project notes.
     const vault = values.index ? openVaultIndex(resolve(values.index), process.cwd()) : undefined;
+    setExtraSkillDirs(values["skills-dir"] ?? []);
     serve(root, values["proposal-author"]?.trim() || undefined, vault);
   }
   else if (command === "proposals" && sub === "list") {

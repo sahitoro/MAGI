@@ -1,4 +1,4 @@
-// Local-only fork (MAGIv3 / Maestro): T3 Connect cloud linking, managed tunnels,
+// Local-only fork (MAGIv3): T3 Connect cloud linking, managed tunnels,
 // and external relay communication are permanently disabled.
 import type {
   EnvironmentCloudLinkStateResult,

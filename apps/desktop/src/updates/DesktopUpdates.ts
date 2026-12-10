@@ -1,4 +1,4 @@
-// Local-only fork (MAGIv3 / Maestro): desktop auto-update checks, polling,
+// Local-only fork (MAGIv3): desktop auto-update checks, polling,
 // downloads, and installations are permanently disabled.
 import {
   DesktopUpdateChannelSchema,

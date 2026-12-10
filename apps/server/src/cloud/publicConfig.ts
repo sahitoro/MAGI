@@ -91,7 +91,7 @@ export function resolveRelayClientTracingConfig(
   readonly tracesDataset: string;
   readonly tracesToken: string;
 } | null {
-  // Local-only fork (MAGIv3 / Maestro): relay OTLP tracing export is permanently disabled.
+  // Local-only fork (MAGIv3): relay OTLP tracing export is permanently disabled.
   return null;
 }
 

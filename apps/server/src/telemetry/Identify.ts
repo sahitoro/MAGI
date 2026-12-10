@@ -1,4 +1,4 @@
-// Local-only fork (MAGIv3 / Maestro): install identifier collection and
+// Local-only fork (MAGIv3): install identifier collection and
 // external owner attribution are permanently disabled.
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";

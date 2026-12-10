@@ -1,4 +1,4 @@
-// Local-only fork (MAGIv3 / Maestro): mobile / relay agent-activity publishing is permanently disabled.
+// Local-only fork (MAGIv3): mobile / relay agent-activity publishing is permanently disabled.
 import type { AgentAwarenessThread } from "../orchestration-v2/ProjectionStore.ts";
 import type { EnvironmentId, Project, ThreadId } from "@t3tools/contracts";
 import { projectThreadAwarenessV2, subagentAwaitsUser } from "@t3tools/shared/agentAwareness";

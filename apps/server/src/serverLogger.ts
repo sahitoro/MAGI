@@ -1,4 +1,4 @@
-// Local-only fork (MAGIv3 / Maestro): keeps local console and local trace logging,
+// Local-only fork (MAGIv3): keeps local console and local trace logging,
 // and permanently disables external OTLP log export.
 import * as SharedObservability from "@t3tools/shared/observability";
 import * as Cause from "effect/Cause";

@@ -67,7 +67,7 @@ export class ElectronProtocol extends Context.Service<
 >()("@t3tools/desktop/electron/ElectronProtocol") {}
 
 function makeDesktopContentSecurityPolicy(input: DesktopProtocolRegistrationInput): string {
-  // Local-only fork (MAGIv3 / Maestro): Clerk and Cloudflare challenge script origins are removed.
+  // Local-only fork (MAGIv3): Clerk and Cloudflare challenge script origins are removed.
   const scriptSources = ["'self'", "'unsafe-inline'", "'wasm-unsafe-eval'"];
 
   // User-configured environment origins are unknown here, so allow supported network schemes.

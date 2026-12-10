@@ -831,6 +831,8 @@ export interface ProviderAdapterV2SessionRuntime {
   readonly injectHistory?: (
     input: ProviderAdapterV2HistoricalContext & {
       readonly providerThread: OrchestrationV2ProviderThread;
+      /** True when inline prompt prepending is deferred (e.g., slash commands), so adapters that prefer inline can still inject. */
+      readonly inlineDeferred?: boolean;
     },
   ) => Effect.Effect<boolean, ProviderAdapterV2Error>;
   readonly startTurn: (

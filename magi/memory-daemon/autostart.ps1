@@ -1,4 +1,4 @@
-# Registers (or with -Remove, unregisters) the memory daemon as a per-user logon task.
+﻿# Registers (or with -Remove, unregisters) the memory daemon as a per-user logon task.
 param([switch]$Remove)
 $ErrorActionPreference = 'Stop'
 $name = 'MagiMemoryDaemon'
@@ -7,7 +7,7 @@ if ($Remove) {
   Unregister-ScheduledTask -TaskName $name -Confirm:$false
   return
 }
-$python = Join-Path $env:USERPROFILE 'Documents\Library\env\python\venv-latest\Scripts\pythonw.exe'
+$python = 'G:\マイドライブ\Library\env\python\venv-latest\Scripts\pythonw.exe'
 $script = Join-Path $PSScriptRoot 'memory_daemon.py'
 if (-not (Test-Path -LiteralPath $python)) { throw "Python not found: $python" }
 $action = New-ScheduledTaskAction -Execute $python -Argument "-B `"$script`" run"

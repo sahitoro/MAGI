@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Local-Only Fork Static Audit (MAGIv3 / Maestro)
+ * Local-Only Fork Static Audit (MAGIv3)
  *
  * Ensures that telemetry, install-ID transmission, T3 Connect, Cloudflare tunnels,
  * mobile activity relays, agent feedback submission, auto-updaters, external OTLP

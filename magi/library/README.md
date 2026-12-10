@@ -32,11 +32,11 @@ node magi/library/cli.ts skills sync --apply
 ## 知識とLibrary（MCP）
 
 ```powershell
-node magi/library/cli.ts init --from-maestro <Maestroのフォルダ>
+node magi/library/cli.ts init --from-magi-v2 <MAGIv2のフォルダ>
 node magi/library/cli.ts mcp-config
 ```
 
-`init --from-maestro` は旧Maestroの `shared/knowledge` を `knowledge/maestro` へコピーします。`mcp-config` は、T3 Code の `~/.t3/userdata/settings.json` に書く `mcpServers` を表示します。書き足すと、T3 Codeのすべてのエージェントのセッションに次のツールが渡ります。
+`init --from-magi-v2` は旧 MAGIv2 の `shared/knowledge` を `knowledge/magi-v2` へコピーします（旧オプション `--from-maestro` も互換維持）。`mcp-config` は、T3 Code の `~/.t3/userdata/settings.json` に書く `mcpServers` を表示します。書き足すと、T3 Codeのすべてのエージェントのセッションに次のツールが渡ります。
 
 | ツール             | 内容                                               |
 | ------------------ | -------------------------------------------------- |

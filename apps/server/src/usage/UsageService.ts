@@ -74,7 +74,7 @@ import {
   type ScanCache,
 } from "./usageScanCache.ts";
 
-// Local-only fork (MAGIv3 / Maestro): external GitHub pricing fetches are disabled.
+// Local-only fork (MAGIv3): external GitHub pricing fetches are disabled.
 const LITELLM_RATES_SOURCE = "local-cache";
 
 const RATES_TTL_MS = 24 * 60 * 60 * 1000;

@@ -135,6 +135,22 @@ export function addToLibrary(
   return `library/${name}`;
 }
 
+let extraSkillDirs: string[] = [];
+
+/** Extra read-only skill folders (e.g. the shared Library) listed by skills_list. */
+export function setExtraSkillDirs(dirs: readonly string[]) {
+  extraSkillDirs = dirs.map((dir) => resolve(dir));
+}
+
 export function listLibrarySkills(root: string) {
-  return scanSkills(layout(root).skills).map(({ name, description }) => ({ name, description }));
+  const seen = new Set<string>();
+  const result: { name: string; description: string }[] = [];
+  for (const dir of [layout(root).skills, join(root, "approved-skills"), ...extraSkillDirs]) {
+    for (const { name, description } of scanSkills(dir)) {
+      if (seen.has(name)) continue;
+      seen.add(name);
+      result.push({ name, description });
+    }
+  }
+  return result;
 }

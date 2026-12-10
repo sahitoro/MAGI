@@ -1,4 +1,5 @@
 import * as DocumentText from "../../provider/DocumentText.ts";
+import { renderHistory } from "@t3tools/provider-core/server/handoffBudget";
 import {
   compactDynamicToolOutput,
   mcpToolResultOutput,
@@ -2651,6 +2652,7 @@ export function makeClaudeQueryOptions(input: {
   readonly supportedDialogKinds?: ClaudeQueryOptions["supportedDialogKinds"];
   readonly allowDangerouslySkipPermissions?: boolean;
   readonly appendSystemPromptFileText?: string;
+  readonly handoffContext?: string;
   // Flag settings, because a user's settings.json env beats the process env in Claude Code.
   readonly toolSearchOverride?: "true";
 }): ClaudeAgentSdkQueryOptions {
@@ -2814,6 +2816,9 @@ export function makeClaudeQueryOptions(input: {
                 ? `\n${T3_CODE_DEVICE_TOOL_INSTRUCTIONS_WITH_TOOL_SEARCH}\n`
                 : "")),
         ...launchAppendSystemPrompt,
+        ...(input.handoffContext === undefined || input.handoffContext === ""
+          ? []
+          : [input.handoffContext]),
       ].join("\n\n"),
     },
     ...(deviceInstructions || input.onStop !== undefined
@@ -6899,6 +6904,10 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
           new Map<string, OrchestrationV2ProviderThread>(),
         );
         const goalsByNativeThread = new Map<string, OrchestrationV2ProviderGoal | null>();
+        const injectedHistoryByNativeThread = new Map<
+          string,
+          { readonly text: string; applied: boolean }
+        >();
         // The title T3 last applied to each native session, so a turn renames it only when the
         // thread title changed. A native `/rename` T3 never applied survives later turns.
         const appliedSessionTitles = new Map<string, string>();
@@ -14460,6 +14469,9 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             turnInput.runtimePolicy.workspace,
           );
           const resumeSessionAt = yield* getNativeConversationHeadId(turnInput.providerThread);
+          const pendingInjection = injectedHistoryByNativeThread.get(nativeThreadId);
+          const needsFreshInjection =
+            pendingInjection !== undefined && !pendingInjection.applied;
           const existing = yield* Ref.get(queryContext);
           // Continuations keep the live process regardless of selection; one the process can
           // run live still applies, so a thread that only wakes follows its model change.
@@ -14547,6 +14559,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             claudeProgramWasReplaced(existing.program, yield* readProgram) &&
             !(yield* liveProcessRunsBackgroundWork(existing));
           if (
+            !needsFreshInjection &&
             !startsUpdatedProgram &&
             !turnInput.resume &&
             existing !== null &&
@@ -14562,6 +14575,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             yield* applySelectionLive(existing, compiledSelection);
           }
           if (
+            !needsFreshInjection &&
             !startsUpdatedProgram &&
             !turnInput.resume &&
             existing !== null &&
@@ -14705,6 +14719,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             onStop,
             supportedDialogKinds: ["resume_return"],
             ...(appendSystemPromptFileText === undefined ? {} : { appendSystemPromptFileText }),
+            ...(pendingInjection === undefined ? {} : { handoffContext: pendingInjection.text }),
             ...(toolSearchOverride === undefined ? {} : { toolSearchOverride }),
           });
           const resolvedTurnCwd = yield* fileSystem
@@ -14795,6 +14810,9 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             transcriptPath: undefined,
           };
           // One step, so the replaced process cannot exit between the install and the handoff.
+          if (pendingInjection !== undefined) {
+            pendingInjection.applied = true;
+          }
           yield* Ref.update(queryContext, (replaced) => {
             if (replaced !== null) {
               replaced.handedOffSubagents = new Set(
@@ -16043,6 +16061,30 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
                 ),
               ),
           ),
+          injectHistory: Effect.fn("ClaudeAdapterV2.injectHistory")(function* (input) {
+            if (!input.inlineDeferred) {
+              return false;
+            }
+            const nativeThreadId = yield* getNativeThreadId(input.providerThread);
+            const existing = yield* Ref.get(queryContext);
+            if (
+              existing !== null &&
+              existing.nativeThreadId === nativeThreadId &&
+              !existing.stopping &&
+              (yield* liveProcessRunsBackgroundWork(existing))
+            ) {
+              return false;
+            }
+            const rendered = renderHistory(input.messages, input.context).trim();
+            if (rendered === "") {
+              return true;
+            }
+            injectedHistoryByNativeThread.set(nativeThreadId, {
+              text: rendered,
+              applied: false,
+            });
+            return true;
+          }),
           resumeTurn: (input) => startTurn(ProviderAdapter.resumeTurnInput(input)),
           startTurn,
           compactThread: (turnInput) =>

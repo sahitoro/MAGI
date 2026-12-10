@@ -796,6 +796,12 @@ export const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("notification sound alert completion input approval desktop")],
   },
   {
+    id: "push-notifications",
+    title: msg("Push notifications"),
+    to: "/settings/general",
+    searchTerms: [msg("notification push iphone ios pwa home screen background lock screen")],
+  },
+  {
     id: "in-app-notifications",
     title: msg("In-app notifications"),
     to: "/settings/general",

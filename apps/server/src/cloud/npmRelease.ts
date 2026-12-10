@@ -1,4 +1,4 @@
-// Local-only fork (MAGIv3 / Maestro): npm registry release checks are permanently disabled.
+// Local-only fork (MAGIv3): npm registry release checks are permanently disabled.
 import {
   ServerNpmReleaseError,
   type ServerNpmRelease,

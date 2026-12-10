@@ -1,4 +1,4 @@
-// Local-only fork (MAGIv3 / Maestro): T3 Connect reachability probes (Cloudflare edge,
+// Local-only fork (MAGIv3): T3 Connect reachability probes (Cloudflare edge,
 // public DNS-over-HTTPS, and external tunnel endpoints) are permanently disabled.
 import {
   connectReachabilityHelpUrl,

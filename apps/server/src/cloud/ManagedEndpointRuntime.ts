@@ -1,4 +1,4 @@
-// Local-only fork (MAGIv3 / Maestro): managed Cloudflare tunnel spawning is permanently disabled.
+// Local-only fork (MAGIv3): managed Cloudflare tunnel spawning is permanently disabled.
 import type { RelayManagedEndpointRuntimeConfig } from "@t3tools/contracts/relay";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";

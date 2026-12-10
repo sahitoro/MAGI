@@ -1,4 +1,4 @@
-// Local-only fork (MAGIv3 / Maestro): @clerk/electron bridge is removed.
+// Local-only fork (MAGIv3): @clerk/electron bridge is removed.
 // Preserves local Electron userData setup, single-instance lock, GPU cache cleanup,
 // and local deep-link/auth callback handling.
 import * as NodeURL from "node:url";

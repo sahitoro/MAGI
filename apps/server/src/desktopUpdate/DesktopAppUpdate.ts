@@ -1,4 +1,4 @@
-// Local-only fork (MAGIv3 / Maestro): desktop auto-update is permanently disabled.
+// Local-only fork (MAGIv3): desktop auto-update is permanently disabled.
 import {
   ServerSelfUpdateError,
   type ServerSelfUpdateProgressStage,

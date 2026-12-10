@@ -1,4 +1,4 @@
-// Local-only fork (MAGIv3 / Maestro): keeps local file tracing and local browser
+// Local-only fork (MAGIv3): keeps local file tracing and local browser
 // trace collection, and permanently disables external OTLP trace/metrics export.
 import * as HttpObservability from "@t3tools/shared/httpObservability";
 import { makeLocalFileTracer, makeTraceSink } from "@t3tools/shared/observability";

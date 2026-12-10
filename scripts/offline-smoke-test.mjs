@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Offline Localhost Smoke Test (MAGIv3 / Maestro)
+ * Offline Localhost Smoke Test (MAGIv3)
  *
  * Boots the built local-only `t3` server on 127.0.0.1 with an isolated --base-dir,
  * verifies Web UI + environment discovery + local SQLite/trace creation, and asserts

@@ -1,5 +1,5 @@
 /**
- * Runtime Network Tripwire (MAGIv3 / Maestro)
+ * Runtime Network Tripwire (MAGIv3)
  *
  * Loaded via `node --import ./scripts/network-tripwire.mjs` during smoke tests.
  * Intercepts outbound TCP sockets and fetch() calls and blocks + logs any

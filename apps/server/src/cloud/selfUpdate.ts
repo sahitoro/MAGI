@@ -1,4 +1,4 @@
-// Local-only fork (MAGIv3 / Maestro): server self-update is permanently disabled.
+// Local-only fork (MAGIv3): server self-update is permanently disabled.
 import {
   ServerSelfUpdateError,
   type ServerSelfUpdateCapability,

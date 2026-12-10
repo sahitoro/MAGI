@@ -181,7 +181,7 @@ export function CommandPaletteVirtualizedResults(props: CommandPaletteVirtualize
         style={{ paddingTop: 8, paddingBottom: 8 }}
         contentContainerClassName="px-2"
         className={cn(
-          "min-h-0 scroll-py-6 overflow-x-hidden overscroll-y-contain [&::-webkit-scrollbar-track]:my-2",
+          "min-h-0 flex-1 scroll-py-6 overflow-x-hidden overflow-y-auto overscroll-y-contain touch-pan-y [&::-webkit-scrollbar-track]:my-2",
           getVirtualizedScrollFadeClassName(scrollFade),
         )}
       />

@@ -14,7 +14,7 @@ import * as AgentAwarenessRelay from "../relay/AgentAwarenessRelay.ts";
 import * as AnalyticsService from "./AnalyticsService.ts";
 import { getServerOwners, getTelemetryIdentity } from "./Identify.ts";
 
-describe("Local-only fork runtime guards (MAGIv3 / Maestro)", () => {
+describe("Local-only fork runtime guards (MAGIv3)", () => {
   it.effect("AnalyticsService is a pure No-op and never queues events", () =>
     Effect.gen(function* () {
       const analytics = yield* AnalyticsService.AnalyticsService;

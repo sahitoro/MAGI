@@ -190,7 +190,7 @@ function CommandListVirtualized({
 }: React.ComponentProps<typeof AutocompleteListVirtualized>) {
   return (
     <AutocompleteListVirtualized
-      className={cn("flex max-h-[inherit] min-h-0 flex-col", className)}
+      className={cn("flex max-h-[inherit] min-h-0 flex-1 flex-col", className)}
       data-slot="command-list"
       {...props}
     />

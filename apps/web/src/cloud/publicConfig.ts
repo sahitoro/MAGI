@@ -1,4 +1,4 @@
-// Local-only fork (MAGIv3 / Maestro): Clerk, T3 Connect, and Relay OTLP tracing
+// Local-only fork (MAGIv3): Clerk, T3 Connect, and Relay OTLP tracing
 // are permanently disabled in the web client.
 import * as Schema from "effect/Schema";
 

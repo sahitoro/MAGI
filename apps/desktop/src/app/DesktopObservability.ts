@@ -30,7 +30,7 @@ import * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
 import * as SynchronizedRef from "effect/SynchronizedRef";
 import * as Tracer from "effect/Tracer";
-// Local-only fork (MAGIv3 / Maestro): keeps local rotating log files and local
+// Local-only fork (MAGIv3): keeps local rotating log files and local
 // file tracing, and permanently disables external OTLP export.
 
 import desktopPackageJson from "../../package.json" with { type: "json" };
@@ -386,7 +386,7 @@ const readPersistedObservabilitySettings: Effect.Effect<
 
 const resolveOtlpEndpoints = Effect.gen(function* () {
   const otel = yield* OtelEnvironment.load;
-  // Local-only fork (MAGIv3 / Maestro): external OTLP export is permanently disabled;
+  // Local-only fork (MAGIv3): external OTLP export is permanently disabled;
   // local rotating file logging and local file tracing remain active.
   return {
     traces: undefined,

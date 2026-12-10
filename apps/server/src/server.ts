@@ -40,6 +40,9 @@ import * as ServerConfig from "./config.ts";
 import { withRootRequestSpans, withUntracedRequests } from "./http.ts";
 import * as ServerHttp from "./http.ts";
 import { layerMagiLibraryRoute } from "./magiLibraryRoute.ts";
+import * as WebPushService from "./push/WebPushService.ts";
+import * as WebPushRoutes from "./push/WebPushRoutes.ts";
+import * as WebPushReactor from "./push/WebPushReactor.ts";
 import {
   guardHttpResponseWriteErrors,
   keepIdleConnections,
@@ -796,6 +799,11 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
       yield* (yield* OrchestrationMilestones.OrchestrationMilestones).start();
     }),
   ).pipe(Layer.provide(OrchestrationMilestones.layer), Layer.provide(ProjectionStoreV2.layer)),
+  // iPhone PWA などへの Web Push 通知（完了・失敗・承認待ち）。
+  WebPushReactor.layer.pipe(
+    Layer.provide(WebPushService.layer),
+    Layer.provide(ProjectionStoreV2.layer),
+  ),
   ProviderUsageLimitsIngestion.layer,
   layerProviderInstallationRefresh,
   ProviderInstallation.layer,
@@ -950,6 +958,7 @@ const layerMakeRoutes = Layer.mergeAll(
     ServerHttp.layerOtlpTracesProxyRoute,
     ServerHttp.layerDesktopReadinessProofRoute,
     layerMagiLibraryRoute,
+    WebPushRoutes.layer.pipe(Layer.provide(WebPushService.layer)),
     ServerHttp.layerAssetRoute,
     ServerHttp.layerAttachmentUploadRoute,
     GuestHttp.layer,

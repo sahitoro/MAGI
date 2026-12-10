@@ -88,7 +88,7 @@ const TraceJson = Schema.NullOr(Schema.fromJsonString(FeedbackTrace));
 const encodeTrace = Schema.encodeEffect(TraceJson);
 const decodeTrace = Schema.decodeUnknownEffect(TraceJson);
 
-/** Local-only fork (MAGIv3 / Maestro): agent feedback submission is permanently disabled. */
+/** Local-only fork (MAGIv3): agent feedback submission is permanently disabled. */
 export const allowedBy = (
   _mode: AgentFeedbackMode,
   _userRequested: boolean,
