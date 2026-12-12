@@ -104,7 +104,11 @@ export function killProcessTree(pid: number | undefined): void {
 
 export async function runBlockingCommand(
   input: BlockingCommandInput,
-  options?: { readonly allowedRoot?: string; readonly signal?: AbortSignal },
+  options?: {
+    readonly allowedRoot?: string;
+    readonly signal?: AbortSignal;
+    readonly onOutput?: (stdout: string, stderr: string) => void;
+  },
 ): Promise<BlockingCommandResult> {
   const hasCommand = typeof input.command === "string" && input.command.trim().length > 0;
   const hasExecutable = typeof input.executable === "string" && input.executable.trim().length > 0;
@@ -181,15 +185,20 @@ export async function runBlockingCommand(
 
     child.stdout?.on("data", (chunk: Buffer) => {
       stdoutRaw = appendChunk(stdoutRaw, chunk);
+      options?.onOutput?.(stdoutRaw.slice(-4000), stderrRaw.slice(-4000));
     });
     child.stderr?.on("data", (chunk: Buffer) => {
       stderrRaw = appendChunk(stderrRaw, chunk);
+      options?.onOutput?.(stdoutRaw.slice(-4000), stderrRaw.slice(-4000));
     });
 
-    const timer = setTimeout(() => {
-      timedOut = true;
-      killProcessTree(child.pid);
-    }, timeoutMs);
+    const timer =
+      input.timeoutMs === 0
+        ? undefined
+        : setTimeout(() => {
+            timedOut = true;
+            killProcessTree(child.pid);
+          }, timeoutMs);
 
     const onAbort = () => {
       aborted = true;

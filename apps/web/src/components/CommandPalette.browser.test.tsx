@@ -10,7 +10,8 @@ import { LAST_USED_PROJECT_STORAGE_KEY } from "../hooks/useHandleNewThread";
 import { removeLocalStorageItem } from "../hooks/useLocalStorage";
 import { makeThreadFixture } from "../test-fixtures";
 import type { Project, Thread } from "../types";
-import { CommandPalette } from "./CommandPalette";
+import { ensureBrowseDirectoryPath } from "@t3tools/client-runtime/state/projects";
+import { CommandPalette, CreateProjectFolder } from "./CommandPalette";
 
 const entities = vi.hoisted(() => ({
   projects: [] as ReadonlyArray<Project>,
@@ -384,4 +385,26 @@ describe("CommandPalette open intents", () => {
     await userEvent.keyboard("{Escape}");
     await expect.element(palette).not.toBeInTheDocument();
   });
+});
+
+it("creates a single child in the selected Mac directory", async () => {
+  const parent = "/Users/test/Projects";
+  const add = vi.fn();
+  await using _screen = await render(
+    <CreateProjectFolder
+      parent={parent}
+      exists={(name) => name === "existing"}
+      create={async (name) => add(ensureBrowseDirectoryPath(parent) + name)}
+    />,
+  );
+  await page.getByText("＋ 新しいフォルダー").click();
+  const field = page.getByLabelText("フォルダー名");
+  const submit = page.getByText("作成して追加");
+  for (const invalid of ["..", "../escape", "existing"]) {
+    await field.fill(invalid);
+    await expect.element(submit).toBeDisabled();
+  }
+  await field.fill("研究 01");
+  await submit.click();
+  expect(add).toHaveBeenCalledExactlyOnceWith("/Users/test/Projects/研究 01");
 });

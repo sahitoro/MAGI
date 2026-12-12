@@ -19,8 +19,8 @@ self.addEventListener("push", (event) => {
     self.registration.showNotification(title, {
       body: data.body || "",
       tag: data.tag,
-      icon: "/icon-192x192.png",
-      badge: "/icon-192x192.png",
+      icon: "/magi-192.png",
+      badge: "/magi-192.png",
       data: { url: data.url || "/" },
     }),
   );
@@ -28,16 +28,23 @@ self.addEventListener("push", (event) => {
 
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
-  const target = new URL(event.notification.data?.url || "/", self.location.origin).href;
+  const home = self.location.origin + "/";
+  const path = event.notification.data?.url;
+  const url =
+    typeof path === "string" && /^\/(?![\\/])/.test(path) ? new URL(path, home) : new URL(home);
+  const target = url.origin === self.location.origin ? url.href : home;
   event.waitUntil(
     (async () => {
       const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
       for (const client of windows) {
-        if (new URL(client.url).origin === self.location.origin) {
-          await client.focus();
-          if ("navigate" in client) await client.navigate(target);
-          return;
+        if (client.url === target) {
+          return client.focus();
         }
+      }
+      for (const client of windows) {
+        if (new URL(client.url).origin !== self.location.origin || !client.navigate) continue;
+        const opened = await client.navigate(target).catch(() => null);
+        if (opened) return opened.focus();
       }
       await self.clients.openWindow(target);
     })(),

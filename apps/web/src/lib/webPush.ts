@@ -50,17 +50,23 @@ export async function enableWebPush(): Promise<void> {
   const registration = await navigator.serviceWorker.register(SW_URL, { scope: "/" });
   await navigator.serviceWorker.ready;
   const publicKey = await getPublicKey();
-  let subscription = await registration.pushManager.getSubscription();
-  if (!subscription) {
-    subscription = await registration.pushManager.subscribe({
+  const existing = await registration.pushManager.getSubscription();
+  const subscription =
+    existing ??
+    (await registration.pushManager.subscribe({
       userVisibleOnly: true,
       applicationServerKey: urlBase64ToUint8Array(publicKey),
+    }));
+  try {
+    await postJson("/api/magi/push/subscribe", {
+      ...subscription.toJSON(),
+      userAgent: navigator.userAgent,
     });
+  } catch (error) {
+    // A local subscription alone cannot receive messages from this server.
+    if (!existing) await subscription.unsubscribe().catch(() => false);
+    throw error;
   }
-  await postJson("/api/magi/push/subscribe", {
-    ...subscription.toJSON(),
-    userAgent: navigator.userAgent,
-  });
 }
 
 export async function disableWebPush(): Promise<void> {
@@ -71,5 +77,10 @@ export async function disableWebPush(): Promise<void> {
 }
 
 export async function sendTestWebPush(): Promise<void> {
-  await postJson("/api/magi/push/test", {});
+  const result = (await postJson("/api/magi/push/test", {})) as {
+    sent: number;
+    failed: number;
+    removed: number;
+  };
+  if (!result.sent) throw new Error("push-delivery-failed");
 }

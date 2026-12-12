@@ -1,3 +1,9 @@
+// @effect-diagnostics-next-line nodeBuiltinImport:off -- derive a bounded socket name synchronously before spawning the MCP process.
+import { createHash, randomUUID } from "node:crypto";
+import { connect } from "node:net";
+import { tmpdir } from "node:os";
+// @effect-diagnostics-next-line nodeBuiltinImport:off -- the native IPC endpoint must use the host temp directory and path syntax.
+import { join } from "node:path";
 import { pipe } from "effect/Function";
 import * as DocumentText from "../../provider/DocumentText.ts";
 import { brokenRuntimeError } from "../../provider/providerCompatibility.ts";
@@ -1762,6 +1768,11 @@ const CODEX_DIRECT_ONLY_T3_TOOLS = ["t3_thread_wait", "delegate_task"];
 const CODEX_MAGI_EXEC_SERVER = MAGI_EXEC_SERVER_NAME;
 const CODEX_MAGI_EXEC_TOOLS = [MAGI_EXEC_TOOL_NAME];
 const CODEX_MAGI_EXEC_TOOL_TIMEOUT_SEC = MAGI_EXEC_TIMEOUT_SECONDS;
+const wakeSalt = randomUUID();
+function magiWakeEndpoint(thread: ThreadId) {
+  const name = "magi-" + createHash("sha256").update(wakeSalt + thread).digest("hex").slice(0, 32);
+  return process.platform === "win32" ? "\\\\.\\pipe\\" + name : join(tmpdir(), name);
+}
 
 function hasMagiExecServer(
   mcpSession: McpProviderSession.McpProviderSessionConfig | undefined,
@@ -1841,6 +1852,9 @@ function codexThreadRuntimeParams(input: {
         ? allowMagiBlockingExec
           ? {
               [`mcp_servers.${CODEX_MAGI_EXEC_SERVER}.enabled_tools`]: CODEX_MAGI_EXEC_TOOLS,
+              ...(input.threadId ? {
+                [`mcp_servers.${CODEX_MAGI_EXEC_SERVER}.env.MAGI_EXEC_WAKE`]: magiWakeEndpoint(input.threadId),
+              } : {}),
               [`mcp_servers.${CODEX_MAGI_EXEC_SERVER}.omit_tools_from`]: ["code_mode", "deferred"],
               [`mcp_servers.${CODEX_MAGI_EXEC_SERVER}.tool_timeout_sec`]:
                 CODEX_MAGI_EXEC_TOOL_TIMEOUT_SEC,
@@ -1852,7 +1866,7 @@ function codexThreadRuntimeParams(input: {
         : {
             // Override only T3's servers so launch-argument MCP servers survive;
             // the user's servers go in the same way, one key each.
-            ...codexUserMcpServers(tools.servers, { allowMagiBlockingExec }),
+            ...codexUserMcpServers(tools.servers, { allowMagiBlockingExec, threadId: input.threadId }),
             [`mcp_servers.${CODEX_T3_MCP_SERVER}`]: {
               ...t3Server,
               disabled_tools: CODEX_DIRECT_ONLY_T3_TOOLS,
@@ -1881,7 +1895,7 @@ function codexThreadRuntimeParams(input: {
 /** The user's MCP servers as `mcp_servers.<name>` keys, which leave other servers alone. */
 function codexUserMcpServers(
   servers: ReadonlyArray<ResolvedMcpServer>,
-  options?: { readonly allowMagiBlockingExec?: boolean },
+  options?: { readonly allowMagiBlockingExec?: boolean; readonly threadId: ThreadId | null },
 ): Record<string, Schema.Json> {
   return Object.fromEntries(
     servers.flatMap((server) => {
@@ -1893,7 +1907,11 @@ function codexUserMcpServers(
           ? {
               command: server.transport.command,
               args: [...server.transport.args],
-              env: mcpServerVariableRecord(server.transport.env),
+              env: {
+                ...mcpServerVariableRecord(server.transport.env),
+                ...(server.name === CODEX_MAGI_EXEC_SERVER && options?.threadId
+                  ? { MAGI_EXEC_WAKE: magiWakeEndpoint(options.threadId) } : {}),
+              },
               ...(server.name === CODEX_MAGI_EXEC_SERVER
                 ? {
                     enabled_tools: CODEX_MAGI_EXEC_TOOLS,
@@ -9260,6 +9278,11 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                       : Effect.void,
                   ),
                 );
+              if (pinnedMagiBlockingExec.get(threadId)) {
+                const socket = connect(magiWakeEndpoint(turnInput.threadId));
+                socket.on("error", () => socket.destroy());
+                socket.once("connect", () => socket.end());
+              }
               if (unsentNotes.length > 0) {
                 yield* Ref.update(additionalContextByThread, (current) => {
                   const next = new Map(current);

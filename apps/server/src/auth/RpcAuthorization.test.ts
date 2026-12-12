@@ -97,6 +97,15 @@ describe("RPC authorization scopes", () => {
     );
   });
 
+  it("takes operate permission, which file readers lack, to create, move, upload or trash files", () => {
+    expect(requiredScopeForRpcMethod(WS_METHODS.projectsManageEntry)).toBe(
+      AuthOrchestrationOperateScope,
+    );
+    expect(requiredScopeForRpcMethod(WS_METHODS.projectsManageEntry)).not.toBe(
+      requiredScopeForRpcMethod(WS_METHODS.projectsReadFile),
+    );
+  });
+
   it("still lets readers load settings the way installed Swift clients ask", () => {
     expect(requiredScopeForRpcMethod("server.getSettings")).toBe(AuthOrchestrationReadScope);
   });

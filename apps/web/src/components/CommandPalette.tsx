@@ -166,6 +166,7 @@ import {
 } from "../lib/chatThreadActions";
 import {
   appendBrowsePathSegment,
+  ensureBrowseDirectoryPath,
   findProjectByPath,
   getBrowseDirectoryPath,
   hasTrailingPathSeparator,
@@ -3470,6 +3471,26 @@ function OpenCommandPaletteDialog(props: {
       showBackHint={isSubmenu}
       value={query}
     >
+      {isBrowsing &&
+        !workspaceFolder &&
+        !addProjectCloneFlow &&
+        !newProjectFlow &&
+        browseEnvironmentId &&
+        browseResult &&
+        !isBrowsePending &&
+        !browseAccessError &&
+        !relativePathNeedsActiveProject &&
+        canCreateProject &&
+        canCreateProjectInEnvironment(browseEnvironment?.connection.phase) && (
+          <CreateProjectFolder
+            key={JSON.stringify([browseEnvironmentId, browseResult.parentPath])}
+            parent={browseResult.parentPath}
+            exists={(name) => browseEntries.some((entry) => entry.name === name)}
+            create={(name) =>
+              submitBrowseFolder(ensureBrowseDirectoryPath(browseResult.parentPath) + name)
+            }
+          />
+        )}
       {newProjectPathPreview !== null ? (
         <NewProjectSummary
           name={newProjectName}
@@ -3532,5 +3553,81 @@ function OpenCommandPaletteDialog(props: {
         />
       </CommandPaletteThreadQueryContext>
     </CommandPaletteContent>
+  );
+}
+
+export function CreateProjectFolder({
+  parent,
+  exists,
+  create,
+}: {
+  parent: string;
+  exists: (name: string) => boolean;
+  create: (name: string) => Promise<void>;
+}) {
+  const [value, setValue] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const name = value?.trim() ?? "";
+  const invalid = !name || name === "." || name === ".." || /[\\/\x00]/.test(name);
+  const duplicate = !invalid && exists(name);
+  const submit = async () => {
+    if (busy || invalid || duplicate) return;
+    setBusy(true);
+    try {
+      await create(name);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="border-b px-3 py-2 text-sm">
+      {value === null ? (
+        <button type="button" className="text-primary hover:underline" onClick={() => setValue("")}>
+          ＋ 新しいフォルダー
+        </button>
+      ) : (
+        <>
+          <div className="truncate text-xs text-muted-foreground" title={parent}>
+            {parent}
+          </div>
+          <div className="mt-2 flex items-center gap-2">
+            <input
+              autoFocus
+              aria-label="フォルダー名"
+              placeholder="フォルダー名"
+              className="min-w-0 flex-1 rounded border px-2 py-1"
+              disabled={busy}
+              value={value}
+              onChange={(e) => setValue(e.target.value)}
+              onKeyDown={(e) => {
+                e.stopPropagation();
+                if (e.nativeEvent.isComposing) return;
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  void submit();
+                }
+                if (e.key === "Escape") {
+                  e.preventDefault();
+                  setValue(null);
+                }
+              }}
+            />
+            <button
+              type="button"
+              className="rounded bg-primary px-2 py-1 text-primary-foreground disabled:opacity-40"
+              disabled={busy || invalid || duplicate}
+              onClick={() => void submit()}
+            >
+              作成して追加
+            </button>
+            <button type="button" disabled={busy} onClick={() => setValue(null)}>
+              キャンセル
+            </button>
+          </div>
+          {duplicate && <div role="alert">同名のフォルダーがあります</div>}
+          {name && invalid && <div role="alert">フォルダー名だけを入力してください</div>}
+        </>
+      )}
+    </div>
   );
 }

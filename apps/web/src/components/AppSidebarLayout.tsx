@@ -8,7 +8,9 @@ import {
   type CSSProperties,
   type ReactNode,
 } from "react";
-import { useLocation, useMatches, useRouter, type AnyRouter } from "@tanstack/react-router";
+import { Link, useLocation, useMatches, useRouter, type AnyRouter } from "@tanstack/react-router";
+import { ChevronLeftIcon } from "lucide-react";
+import { useMagiMobile } from "../hooks/useMagiMobile";
 
 import { moveWorkspaceFocus, workspaceAreaProps } from "../lib/workspaceFocus";
 import { isCommandPaletteOpen } from "../commandPaletteBus";
@@ -422,9 +424,11 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
 export function AppSidebarLayout({
   children,
   showSidebar = true,
+  showMobileJobs = false,
 }: {
   children: ReactNode;
   showSidebar?: boolean;
+  showMobileJobs?: boolean;
 }) {
   const gt = useGT();
   const sidebarArea = workspaceAreaProps("sidebar", 0, gt`Threads`);
@@ -437,6 +441,7 @@ export function AppSidebarLayout({
   // The rendered route, not the location: a navigation moves the location one commit before
   // its route renders, and suppressing from there rendered the outgoing thread once more.
   const renderedPathname = useMatches({ select: (matches) => matches.at(-1)?.pathname ?? "" });
+  const mobile = useMagiMobile();
   const panelAnimationsSuppressed = usePanelNavigationSuppression(
     renderedPathname,
     panelAnimationsActive,
@@ -509,7 +514,15 @@ export function AppSidebarLayout({
           </>
         ) : null}
         <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-          {showSidebar ? <MagiQuotaStrip /> : null}
+          {showSidebar && !(mobile && showMobileJobs) ? <MagiQuotaStrip /> : null}
+          {showSidebar && mobile && showMobileJobs && renderedPathname !== "/" ? (
+            <nav className="flex min-h-11 shrink-0 items-center border-b pl-safe">
+              <Link to="/" className="ml-14 flex min-h-11 items-center gap-1 text-sm font-medium">
+                <ChevronLeftIcon className="size-4" />
+                {gt`Jobs`}
+              </Link>
+            </nav>
+          ) : null}
           <div
             data-magi-main-content=""
             className="flex min-h-0 min-w-0 flex-1 overflow-hidden [&>[data-slot=sidebar-inset]]:h-full! [&>[data-slot=sidebar-inset]]:max-h-full! [&>[data-slot=sidebar-inset]]:min-h-0!"

@@ -6,6 +6,8 @@ import { T, useGT } from "gt-react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { isElectron } from "../env";
+import { MagiMobileHome } from "../components/MagiMobileHome";
+import { useMagiMobile } from "../hooks/useMagiMobile";
 import { NoProjectsHero } from "../components/NoProjectsHero";
 import { sortScopedProjectsForSidebar } from "../components/Sidebar.logic";
 import { Button } from "../components/ui/button";
@@ -25,13 +27,18 @@ import { useEnvironments } from "../state/environments";
 function ChatIndexRouteView() {
   const { authGateState } = Route.useRouteContext();
   const { environments, isReady } = useEnvironments();
+  const mobile = useMagiMobile();
 
   if (authGateState.status === "hosted-static") {
     if (!isReady) return null;
     if (environments.length === 0) return <HostedEmptyState />;
   }
 
-  return <IndexDraftLanding />;
+  return mobile && authGateState.status !== "hosted-static" ? (
+    <MagiMobileHome />
+  ) : (
+    <IndexDraftLanding />
+  );
 }
 
 function IndexDraftLanding() {

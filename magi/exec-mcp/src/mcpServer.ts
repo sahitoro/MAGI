@@ -1,4 +1,5 @@
 import { createInterface } from "node:readline";
+import { Jobs } from "./jobs.ts";
 import {
   DEFAULT_MAX_OUTPUT_CHARS,
   DEFAULT_MAX_OUTPUT_LINES,
@@ -49,11 +50,21 @@ export const EXEC_TOOLS = [
         },
         cwd: {
           type: "string",
-          description: "Working directory (relative to allowed root or absolute within allowed root).",
+          description:
+            "Working directory (relative to allowed root or absolute within allowed root).",
         },
         timeout_ms: {
           type: "number",
-          description: `Optional timeout in milliseconds (default ${DEFAULT_TIMEOUT_MS} = 30 min, max ${MAX_TIMEOUT_MS} = 2 h). Omit this parameter to use the 30-minute default; only pass it for a different deadline, and never guess a short limit like 180000 ms for slow tests/builds.`,
+          description: `0 for unlimited execution. Default ${process.env.MAGI_EXEC_WAKE ? 0 : DEFAULT_TIMEOUT_MS}, max finite ${MAX_TIMEOUT_MS} ms.`,
+        },
+        job_id: {
+          type: "string",
+          description:
+            "Resume waiting for a running job using only its job_id. Never repeat the command.",
+        },
+        cancel: {
+          type: "boolean",
+          description: "With job_id, stop the process and collect its result.",
         },
         max_output_lines: {
           type: "number",
@@ -85,7 +96,7 @@ function parseInput(raw: Record<string, unknown> | undefined): BlockingCommandIn
 
 export async function handleMcpMessage(
   message: McpMessage,
-  options?: { readonly allowedRoot?: string; readonly signal?: AbortSignal },
+  options?: { readonly allowedRoot?: string; readonly signal?: AbortSignal; readonly jobs?: Jobs },
 ): Promise<object | undefined> {
   const reply = (result: unknown) => ({ jsonrpc: "2.0", id: message.id, result });
   const fail = (code: number, error: string) => ({
@@ -112,10 +123,28 @@ export async function handleMcpMessage(
         return fail(-32602, `Unknown tool: ${String(message.params?.name)}`);
       }
       try {
-        const result = await runBlockingCommand(parseInput(message.params.arguments), options);
+        const raw = message.params.arguments;
+        const input = parseInput(raw);
+        const id = raw?.job_id;
+        if (id !== undefined && typeof id !== "string") throw new Error("Invalid job_id");
+        const unlimited =
+          input.timeoutMs === 0 ||
+          id !== undefined ||
+          raw?.cancel === true ||
+          (input.timeoutMs === undefined && !!process.env.MAGI_EXEC_WAKE);
+        if (unlimited && !options?.jobs) throw new Error("Session required for unlimited waits");
+        const result = unlimited
+          ? await options!.jobs!.wait(
+              input,
+              id,
+              options?.signal,
+              options?.allowedRoot,
+              raw?.cancel === true,
+            )
+          : await runBlockingCommand(input, options);
         return reply({
           content: [{ type: "text", text: JSON.stringify(result, null, 2) }],
-          isError: result.status !== "completed",
+          isError: result.status !== "completed" && result.status !== "running",
         });
       } catch (error) {
         const reason = error instanceof Error ? error.message : String(error);
@@ -131,12 +160,16 @@ export async function handleMcpMessage(
 }
 
 export function serveStdio(allowedRoot?: string): void {
+  const jobs = new Jobs();
+  const wake = process.env.MAGI_EXEC_WAKE ? jobs.listen(process.env.MAGI_EXEC_WAKE) : undefined;
   const serverController = new AbortController();
   const activeRequests = new Map<string | number, AbortController>();
   let closing = false;
   const abortAll = () => {
     if (closing) return;
     closing = true;
+    wake?.close();
+    jobs.close();
     serverController.abort();
     for (const controller of activeRequests.values()) {
       controller.abort();
@@ -190,7 +223,7 @@ export function serveStdio(allowedRoot?: string): void {
     }
     activeRequests.set(requestId, requestController);
 
-    void handleMcpMessage(parsed, { allowedRoot, signal: requestController.signal })
+    void handleMcpMessage(parsed, { allowedRoot, signal: requestController.signal, jobs })
       .then((response) => {
         if (response && !closing && !process.stdout.writableEnded) {
           process.stdout.write(`${JSON.stringify(response)}\n`);

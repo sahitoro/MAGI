@@ -1,11 +1,14 @@
 // @effect-diagnostics nodeBuiltinImport:off
 import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
+import * as NodeChildProcess from "node:child_process";
 
 import type {
   FilesystemEntryMetadata,
   FilesystemGetMetadataInput,
   FilesystemGetMetadataResult,
+  ProjectManageEntryInput,
+  ProjectManageEntryResult,
   ProjectReadFileInput,
   ProjectReadFileResult,
   ProjectWriteFileInput,
@@ -63,6 +66,8 @@ export class WorkspaceFileSystemOperationError extends Schema.TaggedError<Worksp
       "close",
       "make-directory",
       "write-file",
+      "rename",
+      "trash",
     ]),
     cause: Schema.Defect(),
   },
@@ -142,8 +147,39 @@ export class WorkspaceFileSystem extends Context.Service<
       | WorkspacePaths.WorkspacePathOutsideRootError
       | KnownWorkspaces.UnknownWorkspaceError
     >;
+    /** Creates a folder, renames/moves, uploads, or moves to the OS trash. Never permanently deletes. */
+    readonly manageEntry: (
+      input: ProjectManageEntryInput,
+    ) => Effect.Effect<
+      ProjectManageEntryResult,
+      | WorkspaceFileSystemError
+      | WorkspacePaths.WorkspacePathOutsideRootError
+      | KnownWorkspaces.UnknownWorkspaceError
+    >;
   }
 >()("t3/workspace/WorkspaceFileSystem") {}
+
+// Finder puts the item in the Mac's Trash and keeps "Put Back"; the path travels as argv, not script text.
+const moveToMacTrash = (absolutePath: string) =>
+  new Promise<void>((resolve, reject) => {
+    if (HostProcess.Platform.defaultValue() !== "darwin") {
+      reject(new Error("Moving to the trash is only supported on macOS servers."));
+      return;
+    }
+    NodeChildProcess.execFile(
+      "osascript",
+      [
+        "-e",
+        "on run argv",
+        "-e",
+        'tell application "Finder" to delete (POSIX file (item 1 of argv) as alias)',
+        "-e",
+        "end run",
+        absolutePath,
+      ],
+      (error) => (error ? reject(error) : resolve()),
+    );
+  });
 
 const UTF8_BOM = "\uFEFF";
 
@@ -661,7 +697,96 @@ export const make = Effect.gen(function* () {
     return { relativePath: target.relativePath };
   });
 
-  return WorkspaceFileSystem.of({ getMetadata, readFile, writeFile });
+  const manageEntry: WorkspaceFileSystem["Service"]["manageEntry"] = Effect.fn(
+    "WorkspaceFileSystem.manageEntry",
+  )(function* (input) {
+    yield* knownWorkspaces.assertContains(input.cwd);
+    const source = yield* resolveWriteTarget({
+      cwd: input.cwd,
+      relativePath: input.relativePath,
+      contents: "",
+    });
+    const fail = (
+      operation: "make-directory" | "write-file" | "rename" | "trash" | "stat",
+      operationPath: string,
+      cause: unknown,
+    ) =>
+      new WorkspaceFileSystemOperationError({
+        workspaceRoot: input.cwd,
+        relativePath: input.relativePath,
+        resolvedPath: source.realTargetPath,
+        operationPath,
+        operation,
+        cause,
+      });
+
+    if (input.action === "mkdir") {
+      yield* Effect.tryPromise({
+        try: () => NodeFSP.mkdir(source.realTargetPath, { recursive: true }),
+        catch: (cause) => fail("make-directory", source.realTargetPath, cause),
+      });
+    } else if (input.action === "trash") {
+      const workspaceRoot = yield* Effect.tryPromise({
+        try: () => NodeFSP.realpath(path.resolve(input.cwd)),
+        catch: (cause) => fail("stat", input.cwd, cause),
+      });
+      // Trashing the workspace root itself would orphan the project.
+      if (path.resolve(source.realTargetPath) === workspaceRoot) {
+        return yield* new WorkspaceFilePathEscapeError({
+          workspaceRoot: input.cwd,
+          relativePath: input.relativePath,
+          resolvedWorkspaceRoot: workspaceRoot,
+          resolvedPath: source.realTargetPath,
+        });
+      }
+      yield* Effect.tryPromise({
+        try: () => moveToMacTrash(source.realTargetPath),
+        catch: (cause) => fail("trash", source.realTargetPath, cause),
+      });
+    } else if (input.action === "rename") {
+      const destination = yield* resolveWriteTarget({
+        cwd: input.cwd,
+        relativePath: input.newRelativePath ?? input.relativePath,
+        contents: "",
+      });
+      yield* Effect.tryPromise({
+        try: async () => {
+          if (
+            await NodeFSP.lstat(destination.realTargetPath).then(
+              () => true,
+              () => false,
+            )
+          ) {
+            throw new Error(`'${destination.relativePath}' already exists.`);
+          }
+          await NodeFSP.mkdir(path.dirname(destination.realTargetPath), { recursive: true });
+          await NodeFSP.rename(source.realTargetPath, destination.realTargetPath);
+        },
+        catch: (cause) => fail("rename", destination.realTargetPath, cause),
+      });
+      yield* workspaceEntries.refresh(input.cwd);
+      return { relativePath: destination.relativePath };
+    } else {
+      yield* Effect.tryPromise({
+        try: async () => {
+          await NodeFSP.mkdir(path.dirname(source.realTargetPath), { recursive: true });
+          // O_EXCL: an upload never overwrites, and never follows a link swapped in after the check.
+          await NodeFSP.writeFile(
+            source.realTargetPath,
+            Buffer.from(input.contentsBase64 ?? "", "base64"),
+            {
+              flag: NodeFS.constants.O_WRONLY | NodeFS.constants.O_CREAT | NodeFS.constants.O_EXCL,
+            },
+          );
+        },
+        catch: (cause) => fail("write-file", source.realTargetPath, cause),
+      });
+    }
+    yield* workspaceEntries.refresh(input.cwd);
+    return { relativePath: source.relativePath };
+  });
+
+  return WorkspaceFileSystem.of({ getMetadata, readFile, writeFile, manageEntry });
 });
 
 export const layer = Layer.effect(WorkspaceFileSystem, make);
