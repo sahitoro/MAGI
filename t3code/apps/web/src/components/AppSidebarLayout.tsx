@@ -2,13 +2,16 @@ import { useAtomValue } from "@effect/atom-react";
 import { useGT } from "gt-react";
 import * as Schema from "effect/Schema";
 import {
+  Activity,
   useEffect,
   useState,
   useSyncExternalStore,
   type CSSProperties,
   type ReactNode,
 } from "react";
-import { useLocation, useMatches, useRouter, type AnyRouter } from "@tanstack/react-router";
+import { Link, useLocation, useMatches, useRouter, type AnyRouter } from "@tanstack/react-router";
+import { ChevronLeftIcon } from "lucide-react";
+import { useMagiMobile } from "../hooks/useMagiMobile";
 
 import { moveWorkspaceFocus, workspaceAreaProps } from "../lib/workspaceFocus";
 import { isCommandPaletteOpen } from "../commandPaletteBus";
@@ -42,6 +45,7 @@ import {
 import { BackgroundThreadAnnouncer } from "./BackgroundThreadAnnouncer";
 import { HistorySwipeNavigation } from "./HistorySwipeNavigation";
 import { MagiQuotaStrip } from "./MagiQuotaStrip";
+import { LongPlanBoard } from "./LongPlanBoard";
 import ThreadSidebar from "./Sidebar";
 import { SidebarBrandWidthProbe } from "./sidebar/SidebarChrome";
 import { isAppModalPage } from "./sidebar/mainAppLocation";
@@ -422,9 +426,11 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
 export function AppSidebarLayout({
   children,
   showSidebar = true,
+  showMobileJobs = false,
 }: {
   children: ReactNode;
   showSidebar?: boolean;
+  showMobileJobs?: boolean;
 }) {
   const gt = useGT();
   const sidebarArea = workspaceAreaProps("sidebar", 0, gt`Threads`);
@@ -437,12 +443,19 @@ export function AppSidebarLayout({
   // The rendered route, not the location: a navigation moves the location one commit before
   // its route renders, and suppressing from there rendered the outgoing thread once more.
   const renderedPathname = useMatches({ select: (matches) => matches.at(-1)?.pathname ?? "" });
+  const mobile = useMagiMobile();
   const panelAnimationsSuppressed = usePanelNavigationSuppression(
     renderedPathname,
     panelAnimationsActive,
   );
   const routePanelAnimationsActive = panelAnimationsActive && !panelAnimationsSuppressed;
   const isMacosDesktop = isElectron && isMacPlatform(navigator.platform);
+  const [mode, setMode] = useState<"Sprint" | "Strategic">();
+  const router = useRouter();
+  const [sprintUrl, setSprintUrl] = useState("");
+  const [viewing, setViewing] = useState(false);
+  const [rail, setRail] = useState<HTMLDivElement | null>(null);
+  const strategic = showSidebar && !mobile && mode === "Strategic";
   const [sidebarWidth, setSidebarWidth] = useState(readInitialThreadSidebarWidth);
   // A clamped drag may not change width, so viewport changes need a separate subscription.
   const viewportWidth = useSyncExternalStore(subscribeToViewportWidth, readViewportWidth);
@@ -503,18 +516,62 @@ export function AppSidebarLayout({
               }}
               style={windowControlsInsetStyle}
             >
-              <ThreadSidebar routeReveal={sidebarRouteReveal} />
+              {showSidebar && !mobile && (
+                <nav className="flex shrink-0 items-center gap-1 border-b bg-card pl-12 py-1.5 text-xs">
+                  {(["Sprint", "Strategic"] as const).map((name) => (
+                    <button
+                      key={name}
+                      aria-pressed={(mode ?? "Sprint") === name}
+                      onClick={() => {
+                        if (sprintUrl && name === "Sprint") router.history.replace(sprintUrl);
+                        if (name === "Sprint") setSprintUrl("");
+                        setViewing(false);
+                        setMode(name);
+                      }}
+                      className="rounded-md px-2 py-1.5 font-medium text-muted-foreground hover:bg-muted aria-pressed:bg-primary aria-pressed:text-primary-foreground"
+                    >
+                      {name}
+                    </button>
+                  ))}
+                </nav>
+              )}
+              {strategic ? (
+                <div ref={setRail} className="h-full min-h-0 overflow-y-auto" />
+              ) : (
+                <ThreadSidebar routeReveal={sidebarRouteReveal} />
+              )}
               <SidebarRail onDoubleClick={resetSidebarWidth} />
             </Sidebar>
           </>
         ) : null}
         <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-          {showSidebar ? <MagiQuotaStrip /> : null}
+          {showSidebar && !(mobile && showMobileJobs) ? <MagiQuotaStrip /> : null}
+          {showSidebar && mobile && showMobileJobs && renderedPathname !== "/" ? (
+            <nav className="flex min-h-11 shrink-0 items-center border-b pl-safe">
+              <Link to="/" className="ml-14 flex min-h-11 items-center gap-1 text-sm font-medium">
+                <ChevronLeftIcon className="size-4" />
+                {gt`Jobs`}
+              </Link>
+            </nav>
+          ) : null}
           <div
             data-magi-main-content=""
             className="flex min-h-0 min-w-0 flex-1 overflow-hidden [&>[data-slot=sidebar-inset]]:h-full! [&>[data-slot=sidebar-inset]]:max-h-full! [&>[data-slot=sidebar-inset]]:min-h-0!"
           >
-            {children}
+            {(!strategic || viewing) && children}
+            {mode && (
+              <Activity mode={strategic ? "visible" : "hidden"}>
+                <LongPlanBoard
+                  rail={rail}
+                  viewing={viewing}
+                  onBack={() => setViewing(false)}
+                  onOpen={() => {
+                    setSprintUrl((prev) => prev || router.state.location.href);
+                    setViewing(true);
+                  }}
+                />
+              </Activity>
+            )}
           </div>
         </div>
         <BackgroundThreadAnnouncer />

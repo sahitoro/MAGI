@@ -45,7 +45,7 @@ export function allowsMagiBlockingExec(
 export const T3_CODE_BLOCKING_EXEC_INSTRUCTIONS = [
   "## Blocking command execution (magi-exec)",
   "- For finite, non-interactive tests, builds, scripts, or compute jobs that may take over ~30s, call `magi-exec` `run_blocking_command` directly once and wait for its result instead of polling with short shell waits.",
-  "- Omit `timeout_ms` to use the 30-minute default unless you specifically need another limit (up to 7200000 ms); do not guess a short cap like 180000 ms for slow tests or builds.",
+  "- Use timeout_ms: 0 for unlimited waits unless a deadline is requested. On status running, keep the job_id. For reason called, answer the user's new message first. Resume immediately with just job_id until finished unless asked to leave it running or cancel (job_id and cancel: true). Never rerun the command or end the turn while waiting.",
   "- On Windows, invoke `npm.cmd` / `pnpm.cmd` (or `executable` + `args`) instead of bare `.ps1` shims.",
   "- Keep quick commands (<~30s), interactive commands, dev servers, and file watchers on the regular shell.",
   "- Do not bundle unrelated commands into one `run_blocking_command` call.",

@@ -83,6 +83,8 @@ import {
 } from "./orchestrationV2.ts";
 import { Project, ProjectMutation, ProjectSnapshot } from "./project.ts";
 import {
+  LongPlanInput,
+  LongPlanResult,
   ProjectMonitorCommandInput,
   ProjectMonitorCommandResult,
   ProjectMonitorConfigInput,
@@ -846,6 +848,14 @@ class EnvironmentProjectsHttpApi extends HttpApiGroup.make("projects")
   ) {}
 
 class EnvironmentProjectMonitorHttpApi extends HttpApiGroup.make("projectMonitor")
+  .add(
+    HttpApiEndpoint.post("plans", "/api/project-monitor/plans", {
+      headers: OptionalBearerHeaders,
+      payload: LongPlanInput,
+      success: LongPlanResult,
+      error: [EnvironmentRequestInvalidError, ...EnvironmentScopedOperationErrors],
+    }).middleware(EnvironmentAuthenticatedAuth),
+  )
   .add(
     HttpApiEndpoint.post("radar", "/api/project-monitor/radar", {
       headers: OptionalBearerHeaders,

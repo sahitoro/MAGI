@@ -515,6 +515,8 @@ export const ProjectFileOperation = Schema.Literals([
   "close",
   "make-directory",
   "write-file",
+  "rename",
+  "trash",
 ]);
 export type ProjectFileOperation = typeof ProjectFileOperation.Type;
 
@@ -565,6 +567,24 @@ export const ProjectWriteFileResult = Schema.Struct({
   relativePath: Schema.NonEmptyString,
 });
 export type ProjectWriteFileResult = typeof ProjectWriteFileResult.Type;
+
+export const ProjectManageEntryInput = Schema.Struct({
+  cwd: TrimmedNonEmptyString,
+  action: Schema.Literals(["mkdir", "rename", "trash", "upload"]),
+  relativePath: Schema.NonEmptyString.check(Schema.isMaxLength(PROJECT_FILE_PATH_MAX_LENGTH)),
+  /** Destination for `rename`. */
+  newRelativePath: Schema.optionalKey(
+    Schema.NonEmptyString.check(Schema.isMaxLength(PROJECT_FILE_PATH_MAX_LENGTH)),
+  ),
+  /** File bytes for `upload`. */
+  contentsBase64: Schema.optionalKey(Schema.String),
+});
+export type ProjectManageEntryInput = typeof ProjectManageEntryInput.Type;
+
+export const ProjectManageEntryResult = Schema.Struct({
+  relativePath: Schema.NonEmptyString,
+});
+export type ProjectManageEntryResult = typeof ProjectManageEntryResult.Type;
 
 export const ProjectEnsureScratchResult = Schema.Struct({
   projectId: ProjectId,

@@ -240,6 +240,26 @@ export function createProjectEnvironmentAtoms<R, E>(
       scheduler: projectScheduler,
       concurrency: { mode: "serial", key: ({ environmentId }) => environmentId },
     }),
+    manageEntry: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:projects:manage-entry",
+      tag: WS_METHODS.projectsManageEntry,
+      scheduler: fileScheduler,
+      concurrency: {
+        mode: "serial",
+        key: ({ environmentId, input }) => `${environmentId}:${input.cwd}`,
+      },
+      execute: (input) =>
+        requestGuarded(WS_METHODS.projectsManageEntry, input).pipe(
+          Effect.tap((result) =>
+            Effect.forEach(
+              [input.relativePath, result.relativePath].map((path) =>
+                resolveWorkspaceFilePath(path, input.cwd),
+              ),
+              fileMetadata.invalidate,
+            ),
+          ),
+        ),
+    }),
     writeFile: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:projects:write-file",
       tag: WS_METHODS.projectsWriteFile,

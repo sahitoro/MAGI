@@ -1,3 +1,5 @@
+import { useMemo } from "react";
+import { isStrategicProject } from "./strategicProjects";
 import type * as DateTime from "effect/DateTime";
 import { msg } from "gt-react";
 import { delegatedChildIsWorking } from "@t3tools/client-runtime/state/models";
@@ -101,8 +103,12 @@ export function useEnvironmentThreadRefs(
   );
 }
 
-export function useProjects(): ReadonlyArray<EnvironmentProject> {
-  return useAtomValue(environmentProjects.projectsAtom);
+export function useProjects(includeStrategic = false): ReadonlyArray<EnvironmentProject> {
+  const items = useAtomValue(environmentProjects.projectsAtom);
+  return useMemo(
+    () => (includeStrategic ? items : items.filter((p) => !isStrategicProject(p.id))),
+    [items, includeStrategic],
+  );
 }
 
 /**
@@ -131,8 +137,10 @@ export function useHiddenThreadKeys(): ReadonlySet<string> {
 
 /** Thread shells minus those the tag filter hides, for lists that show threads to the user. */
 export function useVisibleThreadShells(enabled = true): ReadonlyArray<EnvironmentThreadShell> {
-  return useAtomValue(
-    enabled ? environmentThreadShells.visibleThreadShellsAtom : EMPTY_THREAD_SHELLS_ATOM,
+  return useSprintThreads(
+    useAtomValue(
+      enabled ? environmentThreadShells.visibleThreadShellsAtom : EMPTY_THREAD_SHELLS_ATOM,
+    ),
   );
 }
 
@@ -174,7 +182,7 @@ export function useQuietThreadShell(ref: ScopedThreadRef | null): EnvironmentThr
 
 /** Every thread shell, held through streaming ticks; see quietThreadShellAtom. */
 export function useQuietThreadShells(): ReadonlyArray<EnvironmentThreadShell> {
-  return useAtomValue(environmentThreadShells.quietThreadShellsAtom);
+  return useSprintThreads(useAtomValue(environmentThreadShells.quietThreadShellsAtom));
 }
 
 export function useChildThreadInputs(ref: ScopedThreadRef | null) {
@@ -609,4 +617,8 @@ export function readResponseSubagents(
       // oxlint-disable-next-line t3code/no-untranslated-copy -- subagent title stored in the reply record sent to the agent
       "Agent",
   }));
+}
+
+function useSprintThreads(items: readonly EnvironmentThreadShell[]) {
+  return useMemo(() => items.filter((t) => !isStrategicProject(t.projectId)), [items]);
 }

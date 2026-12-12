@@ -1,6 +1,7 @@
 import { executeConnectedEnvironmentHttpRequest } from "@t3tools/client-runtime/state/environmentHttpAuth";
 import { createEnvironmentCommand } from "@t3tools/client-runtime/state/runtime";
 import type {
+  LongPlanInput,
   ProjectMonitorCommandInput,
   ProjectMonitorConfigInput,
   ProjectMonitorRadarInput,
@@ -13,6 +14,17 @@ import { connectionAtomRuntime } from "../connection/runtime";
 const TIMEOUT_MS = 60_000;
 
 export const projectMonitorEnvironment = {
+  plans: createEnvironmentCommand(connectionAtomRuntime, {
+    label: "environment-data:project-monitor:plans",
+    execute: (input: LongPlanInput) =>
+      executeConnectedEnvironmentHttpRequest({
+        group: "projectMonitor",
+        method: "POST",
+        url: (urls) => urls.plans(),
+        timeoutMs: TIMEOUT_MS,
+        request: ({ client, headers }) => client.plans({ headers, payload: input }),
+      }),
+  }),
   radar: createEnvironmentCommand(connectionAtomRuntime, {
     label: "environment-data:project-monitor:radar",
     execute: (input: ProjectMonitorRadarInput) =>

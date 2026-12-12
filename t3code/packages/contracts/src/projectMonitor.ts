@@ -1,3 +1,4 @@
+import { ModelSelection } from "./modelSelection.ts";
 import * as Schema from "effect/Schema";
 
 import { IsoDateTime, NonNegativeInt, TrimmedNonEmptyString } from "./baseSchemas.ts";
@@ -299,3 +300,69 @@ export const ProjectMonitorResumeResult = Schema.Struct({
   threadId: Schema.NullOr(Schema.String),
 });
 export type ProjectMonitorResumeResult = typeof ProjectMonitorResumeResult.Type;
+
+const PlanLimit = NonNegativeInt.check(Schema.isBetween({ minimum: 1, maximum: 100 }));
+const PlanTodos = Schema.Array(Schema.Struct({ text: Text, done: Schema.Boolean })).check(
+  Schema.isMaxLength(40),
+);
+const Strategy = {
+  concept: Schema.optional(Schema.String.check(Schema.isMaxLength(4000))),
+  fresh: Schema.optional(Schema.Boolean),
+  delegate: Schema.optional(Schema.Boolean),
+};
+export const LongPlanInput = Schema.Union([
+  Schema.Struct({ action: Schema.Literal("list") }),
+  Schema.Struct({
+    action: Schema.Literal("create"),
+    ...Strategy,
+    title: ShortText,
+    threadId: Schema.optional(ShortText),
+    projectId: Schema.optional(ShortText),
+    modelSelection: Schema.optional(ModelSelection),
+    todos: Schema.optional(PlanTodos),
+    goal: TrimmedNonEmptyString.check(Schema.isMaxLength(12000)),
+    limit: PlanLimit,
+  }),
+  Schema.Struct({
+    action: Schema.Literal("edit"),
+    ...Strategy,
+    id: ShortText,
+    revision: NonNegativeInt,
+    title: ShortText,
+    goal: TrimmedNonEmptyString.check(Schema.isMaxLength(12000)),
+    todos: PlanTodos,
+  }),
+  Schema.Struct({ action: Schema.Literals(["pause", "resume", "remove"]), id: ShortText }),
+]);
+export type LongPlanInput = typeof LongPlanInput.Type;
+export const LongPlanReport = Schema.Struct({
+  summary: Text,
+  todos: PlanTodos,
+  decision: Schema.Literals(["continue", "done", "blocked"]),
+});
+export type LongPlanReport = typeof LongPlanReport.Type;
+export const LongPlan = Schema.Struct({
+  ...Strategy,
+  modelSelection: Schema.optional(ModelSelection),
+  history: Schema.optional(Schema.Array(ShortText)),
+  id: ShortText,
+  threadId: ShortText,
+  projectId: ShortText,
+  title: ShortText,
+  goal: Schema.String,
+  revision: NonNegativeInt,
+  editedDuringRun: Schema.Boolean,
+  limit: PlanLimit,
+  rounds: NonNegativeInt,
+  remaining: NonNegativeInt,
+  status: Schema.Literals(["active", "paused", "blocked", "done"]),
+  runId: Schema.NullOr(Schema.String),
+  report: Schema.NullOr(LongPlanReport),
+  notice: Schema.String,
+  updated: Schema.String,
+});
+export type LongPlan = typeof LongPlan.Type;
+export const LongPlanResult = Schema.Struct({
+  plans: Schema.Array(LongPlan),
+  error: Schema.NullOr(Schema.String),
+});

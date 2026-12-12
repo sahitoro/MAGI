@@ -1,0 +1,144 @@
+.strategy {
+  font-size: 14px;
+  color: var(--foreground);
+  line-height: 1.55;
+}
+.strategy-page {
+  flex: 1;
+  min-width: 0;
+  overflow: auto;
+  background: var(--background);
+}
+.strategy-body {
+  width: min(100%, 850px);
+  margin: auto;
+  padding: 24px clamp(16px, 4vw, 48px) 60px;
+}
+.strategy-list,
+.strategy fieldset {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+.strategy-list {
+  padding: 12px 14px 16px;
+  gap: 8px;
+}
+.strategy-list button {
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.strategy-list small {
+  display: block;
+  letter-spacing: 0.06em;
+}
+.strategy small,
+.strategy p {
+  color: var(--muted-foreground);
+  font-size: 12px;
+}
+.strategy button,
+.strategy select,
+.strategy textarea,
+.strategy input:not([type="checkbox"]) {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--card);
+  padding: 8px 12px;
+  min-width: 0;
+  max-width: 100%;
+  color: inherit;
+  font: inherit;
+}
+.strategy button,
+.strategy select,
+.strategy summary {
+  cursor: pointer;
+}
+.strategy button:hover,
+.strategy-list button[aria-pressed="true"] {
+  background: var(--accent);
+  color: var(--accent-foreground);
+}
+.strategy button.solid {
+  background: var(--primary);
+  color: var(--primary-foreground);
+}
+.strategy button:disabled {
+  opacity: 0.48;
+  cursor: default;
+}
+.strategy input.strategy-title {
+  font-size: 24px;
+  font-weight: 600;
+  border: none;
+  padding-left: 0;
+  background: transparent;
+}
+.strategy textarea {
+  width: 100%;
+  display: block;
+  margin-top: 5px;
+  resize: vertical;
+}
+.strategy-row,
+.strategy li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.strategy-row {
+  flex-wrap: wrap;
+}
+.strategy-row > textarea,
+.strategy-row > select,
+.strategy li input:not([type="checkbox"]) {
+  flex: 1;
+}
+.strategy li input:not([type="checkbox"]),
+.strategy li button {
+  border-color: transparent;
+  background: transparent;
+}
+.strategy input[type="checkbox"] {
+  width: 17px;
+  height: 17px;
+  vertical-align: middle;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.strategy li input:checked + input {
+  text-decoration: line-through;
+  color: var(--muted-foreground);
+}
+.strategy li {
+  border-bottom: 1px solid var(--border);
+}
+.strategy details,
+.strategy-report {
+  background: var(--muted);
+  padding: 15px;
+  border-radius: 10px;
+  overflow-wrap: anywhere;
+}
+.strategy-report {
+  white-space: pre-wrap;
+}
+.strategy details > * + * {
+  margin-top: 10px;
+}
+.strategy footer {
+  position: sticky;
+  bottom: 0;
+  background: var(--background);
+  padding: 12px 0;
+  border-top: 1px solid var(--border);
+}
+.strategy [role="alert"] {
+  color: var(--destructive);
+}
+.strategy [role="status"],
+.strategy [role="alert"] {
+  padding: 10px 0;
+}

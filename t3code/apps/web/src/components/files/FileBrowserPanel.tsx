@@ -13,7 +13,7 @@ import { serializeComposerFileLink } from "@t3tools/shared/composerTrigger";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Cause from "effect/Cause";
 import { T, useGT, useMessages } from "gt-react";
-import { ChevronsDownUpIcon, ChevronsUpDownIcon } from "lucide-react";
+import { ChevronsDownUpIcon, ChevronsUpDownIcon, FolderPlusIcon } from "lucide-react";
 import { type Ref, useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { Button } from "~/components/ui/button";
@@ -46,8 +46,10 @@ import {
 } from "./fileTreeExpansion";
 import { buildFileTreePathUpdates, shouldRebuildFileTree } from "./fileTreePathReconciliation";
 import { loadFileAncestors } from "./loadFileAncestors";
+import { FileManageDialog, type FileManageRequest } from "./FileManageDialog";
 import { useDirectoryEntries } from "./useDirectoryEntries";
 import { useFileDownload } from "./useFileDownload";
+import { useFileManage } from "./useFileManage";
 import { useProjectPathSearch } from "~/state/queries";
 import { isMacPlatform } from "~/lib/utils";
 import { type PreviewAction, subscribePreviewAction } from "../preview/previewActionBus";
@@ -191,6 +193,11 @@ export default function FileBrowserPanel({
   const composerRef = useComposerHandleContext();
   const fileContextMenu = useFileContextMenu(environmentId);
   const downloadFile = useFileDownload(environmentId);
+  const manage = useFileManage(environmentId, cwd);
+  // Host-folder entries use absolute paths outside a workspace, which the server refuses to modify.
+  const canManage = manage !== null && !hostFolder;
+  const [manageRequest, setManageRequest] = useState<FileManageRequest | null>(null);
+  const [movedTick, setMovedTick] = useState(0);
   const {
     entries: directoryEntries,
     load,
@@ -267,6 +274,14 @@ export default function FileBrowserPanel({
             { id: "copy-path", label: gt`Copy path` },
             { id: "copy-mention", label: gt`Copy mention` },
             { id: "add-to-chat", label: gt`Add to chat` },
+            ...(canManage
+              ? [
+                  { id: "manage-mkdir", label: gt`New folder` },
+                  { id: "manage-new-file", label: gt`New file` },
+                  { id: "manage-rename", label: gt`Rename` },
+                  { id: "manage-trash", label: gt`Move to Trash` },
+                ]
+              : []),
           ],
           position,
           pointerIsFresh ? pointer.source : undefined,
@@ -285,6 +300,22 @@ export default function FileBrowserPanel({
         }
         if (clicked === "download") {
           downloadFile?.(cwd, relativePath);
+          return;
+        }
+        if (clicked.startsWith("manage-")) {
+          const parent =
+            item.kind === "directory"
+              ? relativePath
+              : relativePath.slice(0, Math.max(0, relativePath.lastIndexOf("/")));
+          setManageRequest(
+            clicked === "manage-mkdir"
+              ? { kind: "mkdir", parent }
+              : clicked === "manage-new-file"
+                ? { kind: "new-file", parent }
+                : clicked === "manage-rename"
+                  ? { kind: "rename", path: relativePath }
+                  : { kind: "trash", path: relativePath },
+          );
           return;
         }
         if (clicked === "copy-path" || clicked === "copy-mention") {
@@ -325,6 +356,29 @@ export default function FileBrowserPanel({
     },
   );
 
+  // The tree already moved the rows; the host move follows, then a reload shows the real state.
+  const moveDroppedEntries = useStableCallback(
+    async (event: {
+      draggedPaths: readonly string[];
+      target: { directoryPath: string | null };
+    }) => {
+      if (!manage) return;
+      const targetDirectory = (event.target.directoryPath ?? "").replace(/\/$/, "");
+      for (const draggedPath of event.draggedPaths) {
+        const path = draggedPath.replace(/\/$/, "");
+        const name = path.slice(path.lastIndexOf("/") + 1);
+        const newPath = targetDirectory ? `${targetDirectory}/${name}` : name;
+        if (newPath === path) continue;
+        if (!(await manage({ kind: "rename", path, newPath }))) break;
+      }
+      refresh();
+      setMovedTick((tick) => tick + 1);
+    },
+  );
+
+  // The tree options are read once, so the permission is looked up at drop time.
+  const canDropEntries = useStableCallback(() => canManage);
+
   const loadingDirectoriesRef = useRef(loadingDirectories);
   const revalidateDirectory = useStableCallback(revalidate);
   const dragMention = createFileTreeDragMentionController(
@@ -339,7 +393,10 @@ export default function FileBrowserPanel({
         },
       },
     },
-    dragAndDrop: { canDrop: () => false },
+    dragAndDrop: {
+      canDrop: () => canDropEntries(),
+      onDropComplete: (event) => void moveDroppedEntries(event),
+    },
     density: "compact",
     fileTreeSearchMode: "hide-non-matches",
     flattenEmptyDirectories: true,
@@ -378,6 +435,10 @@ export default function FileBrowserPanel({
     loadingDirectoriesRef.current = loadingDirectories;
     model.setComposition(model.getComposition());
   }, [loadingDirectories, model]);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- renders the tree rows again after a host move so each one on screen revalidates its folder
+  useEffect(() => {
+    if (movedTick > 0) model.setComposition(model.getComposition());
+  }, [movedTick, model]);
   const search = useFileTreeSearch(model);
   // Pierre restores the unfiltered tree when a search has no matches.
   const hasNoSearchMatches = search.value.trim().length > 0 && search.matchingPaths.length === 0;
@@ -521,6 +582,38 @@ export default function FileBrowserPanel({
     // Renders the rows again, so each one on screen revalidates the folders it comes from.
     model.setComposition(model.getComposition());
   };
+  const joinTreePath = (parent: string, name: string) => (parent ? `${parent}/${name}` : name);
+  const submitManage = async (request: FileManageRequest, name: string) => {
+    if (!manage) return;
+    const ok =
+      request.kind === "mkdir"
+        ? await manage({ kind: "mkdir", path: joinTreePath(request.parent, name) })
+        : request.kind === "new-file"
+          ? await manage({ kind: "new-file", path: joinTreePath(request.parent, name) })
+          : request.kind === "rename"
+            ? await manage({
+                kind: "rename",
+                path: request.path,
+                newPath: joinTreePath(
+                  request.path.slice(0, Math.max(0, request.path.lastIndexOf("/"))),
+                  name,
+                ),
+              })
+            : request.kind === "trash"
+              ? await manage({ kind: "trash", path: request.path })
+              : false;
+    if (!ok) return;
+    setManageRequest(null);
+    refreshDirectories();
+  };
+  const uploadDroppedFiles = async (files: readonly File[]) => {
+    if (!manage || files.length === 0) return;
+    let uploaded = 0;
+    for (const file of files) {
+      if (await manage({ kind: "upload", path: file.name, file })) uploaded++;
+    }
+    if (uploaded > 0) refreshDirectories();
+  };
   const handleRefresh = () => {
     refreshDirectories();
     if (query.trim()) pathSearch.refresh();
@@ -652,6 +745,15 @@ export default function FileBrowserPanel({
       // Capture dragstart before the tree selects the row so selection sees the drag flag.
       onDragStartCapture={(event) => dragMention.handleDragStart(event.nativeEvent)}
       onDragEnd={() => dragMention.handleDragEnd((path) => model.getItem(path)?.deselect())}
+      // Only OS file drags carry "Files"; the tree's own mention drags do not.
+      onDragOver={(event) => {
+        if (canManage && event.dataTransfer.types.includes("Files")) event.preventDefault();
+      }}
+      onDrop={(event) => {
+        if (!canManage || event.dataTransfer.files.length === 0) return;
+        event.preventDefault();
+        void uploadDroppedFiles([...event.dataTransfer.files]);
+      }}
       onWheel={stopFollowingReveal}
       onPointerDown={stopFollowingReveal}
       onTouchStart={stopFollowingReveal}
@@ -664,6 +766,14 @@ export default function FileBrowserPanel({
         focusSearch();
       }}
     >
+      {manageRequest ? (
+        <FileManageDialog
+          key={`${manageRequest.kind}:${"path" in manageRequest ? manageRequest.path : manageRequest.parent}`}
+          request={manageRequest}
+          onClose={() => setManageRequest(null)}
+          onSubmit={submitManage}
+        />
+      ) : null}
       <div
         className="flex h-10 min-h-10 shrink-0 items-center gap-1 border-b border-border/60 bg-background px-2 in-data-[preview-panel-mode=inline]:mb-1 in-data-[preview-panel-mode=inline]:h-9 in-data-[preview-panel-mode=inline]:min-h-9 in-data-[preview-panel-mode=inline]:border-b-transparent"
         data-surface-subheader
@@ -677,6 +787,22 @@ export default function FileBrowserPanel({
           onValueChange={handleSearchValueChange}
           onClose={closeSearch}
         />
+        {canManage ? (
+          <SharedTooltipTrigger
+            render={
+              <Button
+                type="button"
+                size="icon-xs"
+                variant="ghost"
+                aria-label={gt`New folder`}
+                onClick={() => setManageRequest({ kind: "mkdir", parent: "" })}
+              />
+            }
+            label={gt`New folder`}
+          >
+            <FolderPlusIcon className="size-3.5" />
+          </SharedTooltipTrigger>
+        ) : null}
         {directoryPaths.length > 0 && !hostFolder ? (
           <SharedTooltipTrigger
             render={

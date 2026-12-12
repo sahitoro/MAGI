@@ -9,13 +9,23 @@ import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 
 import { annotateEnvironmentRequest, requireEnvironmentScope } from "../auth/http.ts";
 import * as ProjectMonitorService from "./ProjectMonitorService.ts";
+import { makeLongPlans } from "./longPlans.ts";
 
 export const layer = HttpApiBuilder.group(
   EnvironmentHttpApi,
   "projectMonitor",
   Effect.fnUntraced(function* (handlers) {
     const service = yield* ProjectMonitorService.ProjectMonitorService;
+    const plans = yield* makeLongPlans();
     return handlers
+      .handle(
+        "plans",
+        Effect.fn("environment.projectMonitor.plans")(function* (args) {
+          yield* annotateEnvironmentRequest(args.endpoint.name);
+          yield* requireEnvironmentScope(AuthOrchestrationOperateScope);
+          return yield* plans.command(args.payload);
+        }),
+      )
       .handle(
         "radar",
         Effect.fn("environment.projectMonitor.radar")(function* (args) {

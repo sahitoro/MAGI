@@ -3858,10 +3858,14 @@ describe("CodexAdapterV2 post-settle continuation", () => {
 
         assert.equal(threadConfigs.length, 2);
         const fullAccessConfig = threadConfigs[0]!;
+        const endpoint = (fullAccessConfig["mcp_servers.magi-exec"] as {
+          env: { MAGI_EXEC_WAKE: string };
+        }).env.MAGI_EXEC_WAKE;
+        assert.match(endpoint, /magi-[a-f0-9]{32}$/);
         assert.deepEqual(fullAccessConfig["mcp_servers.magi-exec"], {
           command: "node",
           args: ["C:/magi/exec-mcp/cli.ts"],
-          env: { ELECTRON_RUN_AS_NODE: "1" },
+          env: { ELECTRON_RUN_AS_NODE: "1", MAGI_EXEC_WAKE: endpoint },
           enabled_tools: ["run_blocking_command"],
           omit_tools_from: ["code_mode", "deferred"],
           tool_timeout_sec: 7_260,
