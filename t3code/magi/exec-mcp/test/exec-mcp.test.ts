@@ -7,8 +7,112 @@ import { createInterface } from "node:readline";
 import { describe, it } from "node:test";
 import { handleMcpMessage } from "../src/mcpServer.ts";
 import { runBlockingCommand } from "../src/runner.ts";
+import { Jobs } from "../src/jobs.ts";
+import { connect } from "node:net";
+import { once } from "node:events";
+import { randomUUID } from "node:crypto";
 
 describe("magi/exec-mcp", () => {
+  it(
+    "returns shell output on steer and resumes the same stdio job",
+    { timeout: 20000 },
+    async () => {
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), "magi-wait-"));
+      const name = "magi-" + randomUUID();
+      const endpoint =
+        process.platform === "win32" ? "\\\\.\\pipe\\" + name : path.join(os.tmpdir(), name);
+      const child = spawn(
+        process.execPath,
+        [path.resolve(import.meta.dirname, "../cli.ts"), "--root", dir],
+        {
+          env: { ...process.env, MAGI_EXEC_WAKE: endpoint },
+          windowsHide: true,
+        },
+      );
+      const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
+      const call = async (id: number, args: object) => {
+        child.stdin.write(
+          JSON.stringify({
+            jsonrpc: "2.0",
+            id,
+            method: "tools/call",
+            params: { name: "run_blocking_command", arguments: args },
+          }) + "\n",
+        );
+        const reply = JSON.parse((await lines.next()).value);
+        assert.equal(reply.id, id);
+        return JSON.parse(reply.result.content[0].text);
+      };
+      const watcher = fs.watch(dir);
+      try {
+        const ready = once(watcher, "change");
+        const pending = call(1, {
+          timeout_ms: 0,
+          command:
+            process.platform === "win32"
+              ? "Write-Output $PID; New-Item ready | Out-Null; while (!(Test-Path resume)) { Start-Sleep -Milliseconds 50 }; Write-Output $PID"
+              : "echo $$; touch ready; while [ ! -e resume ]; do sleep 0.05; done; echo $$",
+        });
+        await ready;
+        connect(endpoint).end();
+        const running = await pending;
+        assert.equal(running.reason, "called");
+        fs.writeFileSync(path.join(dir, "resume"), "");
+        const done = await call(2, { job_id: running.job_id });
+        assert.equal(done.status, "completed");
+        const pids = done.stdoutTail.trim().split(/\s+/);
+        assert.match(pids[0], /^\d+$/);
+        assert.deepEqual(pids, [pids[0], pids[0]]);
+      } finally {
+        watcher.close();
+        child.stdin.end();
+        if (child.exitCode === null) await once(child, "close");
+        fs.rmSync(dir, { recursive: true, force: true });
+      }
+    },
+  );
+  it("wakes over the session pipe and collects the original process exactly once", async () => {
+    const jobs = new Jobs();
+    const name = "magi-" + randomUUID();
+    const endpoint =
+      process.platform === "win32" ? "\\\\.\\pipe\\" + name : path.join(os.tmpdir(), name);
+    const server = jobs.listen(endpoint);
+    try {
+      await once(server, "listening");
+      const wait = jobs.wait({
+        executable: process.execPath,
+        args: ["-e", "setTimeout(()=>console.log('done'),500)"],
+      });
+      connect(endpoint).end();
+      const running = await wait;
+      assert.equal(running.status, "running");
+      assert.equal(running.reason, "called");
+      const result = await jobs.wait({}, running.job_id);
+      assert.equal(result.status, "completed");
+      assert.equal(result.stdoutTail.trim(), "done");
+      await assert.rejects(jobs.wait({}, running.job_id), /Unknown/);
+    } finally {
+      server.close();
+      jobs.close();
+    }
+  });
+
+  it("renews the wait without terminating the child and supports explicit cancellation", async () => {
+    const jobs = new Jobs(250);
+    try {
+      const running = await jobs.wait({
+        executable: process.execPath,
+        args: ["-e", "setTimeout(()=>{},60000)"],
+      });
+      assert.equal(running.status, "running");
+      assert.equal(running.reason, "renew");
+      await assert.rejects(jobs.wait({ command: "echo duplicate" }, running.job_id), /only job_id/);
+      const stopped = await jobs.wait({}, running.job_id, undefined, undefined, true);
+      assert.equal(stopped.status, "aborted");
+    } finally {
+      jobs.close();
+    }
+  });
   it("runs a command to completion and returns structured output", async () => {
     const result = await runBlockingCommand({
       executable: process.execPath,
@@ -101,7 +205,10 @@ describe("magi/exec-mcp", () => {
       },
     })) as { result: { isError: boolean; content: Array<{ text: string }> } };
     assert.equal(call.result.isError, false);
-    const parsed = JSON.parse(call.result.content[0]!.text) as { status: string; stdoutTail: string };
+    const parsed = JSON.parse(call.result.content[0]!.text) as {
+      status: string;
+      stdoutTail: string;
+    };
     assert.equal(parsed.status, "completed");
     assert.match(parsed.stdoutTail, /done-after-wait/);
   });
@@ -270,7 +377,9 @@ describe("magi/exec-mcp", () => {
     });
 
     try {
-      child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: {} })}\n`);
+      child.stdin.write(
+        `${JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: {} })}\n`,
+      );
       const initDeadline = Date.now() + 5000;
       while (Date.now() < initDeadline && !responses.has(1)) {
         await new Promise((r) => setTimeout(r, 20));
@@ -318,7 +427,10 @@ describe("magi/exec-mcp", () => {
 
       // Server process should exit cleanly and grandchild must die.
       await new Promise<void>((resolve, reject) => {
-        const timer = setTimeout(() => reject(new Error("Server did not exit on stdin close")), 5000);
+        const timer = setTimeout(
+          () => reject(new Error("Server did not exit on stdin close")),
+          5000,
+        );
         child.once("exit", () => {
           clearTimeout(timer);
           resolve();

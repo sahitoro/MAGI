@@ -92,7 +92,12 @@ if (fs.existsSync(path.join(nm, "koffi", "cnoke.cjs"))) {
 }
 
 // 4. MAGI sources (workflows, library, exec-mcp)
-fs.cpSync(path.join(t3, "magi"), path.join(stage, "magi"), { recursive: true, filter: skipTests });
+fs.cpSync(path.join(t3, "magi"), path.join(stage, "magi"), {
+  recursive: true,
+  filter: (src) =>
+    skipTests(src) &&
+    !["iphone", "memory-daemon", "__pycache__", "tests", "test"].includes(path.basename(src)),
+});
 
 // 5. Icons
 const icon512 = [

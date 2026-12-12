@@ -95,6 +95,17 @@ export function NotificationSettings() {
 
 export function PushNotificationSettings() {
   const searchableSetting = useSearchableSetting();
+  const { description, control } = usePushControls();
+  return (
+    <SettingsRow
+      {...searchableSetting("push-notifications")}
+      description={description}
+      control={control}
+    />
+  );
+}
+
+export function usePushControls() {
   const gt = useGT();
   const supported = isWebPushSupported();
   const [enabled, setEnabled] = useState<boolean | null>(null);
@@ -116,54 +127,58 @@ export function PushNotificationSettings() {
     const result = await settlePromise(action);
     setBusy(false);
     if (result._tag === "Failure") {
-      setMessage(gt`Push notification request failed. Check notification permission and try again.`);
+      setMessage(
+        gt`Push notification request failed. Check notification permission and try again.`,
+      );
       return;
     }
     if (next !== null) setEnabled(next);
     setMessage(done);
   };
 
-  return (
-    <SettingsRow
-      {...searchableSetting("push-notifications")}
-      description={
-        message ??
-        (supported
-          ? gt`Notify this device even when T3 Code is closed or in the background. On iPhone, open over HTTPS and add to the Home Screen first.`
-          : gt`Push notifications need HTTPS and a supported browser. On iPhone, add this page to the Home Screen and open it from there.`)
-      }
-      control={
-        <div className="flex gap-2">
-          {enabled ? (
-            <>
-              <Button
-                size="sm"
-                variant="outline"
-                disabled={busy}
-                onClick={() => void run(sendTestWebPush, gt`Test notification sent.`, null)}
-              >
-                {gt`Send test`}
-              </Button>
-              <Button
-                size="sm"
-                variant="outline"
-                disabled={busy}
-                onClick={() => void run(disableWebPush, gt`Push notifications turned off.`, false)}
-              >
-                {gt`Turn off`}
-              </Button>
-            </>
-          ) : (
+  return {
+    description:
+      message ??
+      (supported
+        ? gt`Get alerts for approvals, questions, completed jobs and failures. Notifications include job titles. A test reaches all subscribed devices.`
+        : gt`Open the HTTPS link in Safari, add MAGI to your Home Screen, then launch it from there to enable notifications.`),
+    control: (
+      <div className="flex gap-2">
+        {enabled ? (
+          <>
             <Button
-              size="sm"
-              disabled={!supported || busy || enabled === null}
-              onClick={() => void run(enableWebPush, gt`Push notifications turned on.`, true)}
+              size="lg"
+              variant="outline"
+              disabled={busy}
+              onClick={() =>
+                void run(
+                  sendTestWebPush,
+                  gt`Test sent to at least one device. Check this device for the alert.`,
+                  null,
+                )
+              }
             >
-              {gt`Turn on`}
+              {gt`Send test`}
             </Button>
-          )}
-        </div>
-      }
-    />
-  );
+            <Button
+              size="lg"
+              variant="outline"
+              disabled={busy}
+              onClick={() => void run(disableWebPush, gt`Push notifications turned off.`, false)}
+            >
+              {gt`Turn off`}
+            </Button>
+          </>
+        ) : (
+          <Button
+            size="lg"
+            disabled={!supported || busy || enabled === null}
+            onClick={() => void run(enableWebPush, gt`Push notifications turned on.`, true)}
+          >
+            {gt`Turn on`}
+          </Button>
+        )}
+      </div>
+    ),
+  };
 }

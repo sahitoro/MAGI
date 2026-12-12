@@ -1,7 +1,7 @@
 {
   "name": "magi-packaging",
   "private": true,
-  "version": "3.0.1",
+  "version": "3.1.0",
   "description": "MAGI - local-only multi-agent workspace",
   "author": "MAGI",
   "type": "module",

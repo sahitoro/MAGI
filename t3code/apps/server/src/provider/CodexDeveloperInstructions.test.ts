@@ -88,6 +88,8 @@ describe("Codex blocking exec context", () => {
     const toolsText = withAll.t3_code_tools?.value ?? "";
     NodeAssert.ok(toolsText.includes("magi-exec"));
     NodeAssert.ok(toolsText.includes("run_blocking_command"));
+    NodeAssert.ok(toolsText.includes("timeout_ms: 0"));
+    NodeAssert.ok(toolsText.includes("job_id"));
     NodeAssert.ok(toolsText.includes("regular shell"));
     NodeAssert.ok(
       Buffer.byteLength(toolsText, "utf8") <= CODEX_ADDITIONAL_CONTEXT_VALUE_MAX_BYTES,
