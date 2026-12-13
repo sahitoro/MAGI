@@ -1194,6 +1194,42 @@ it.layer(layerTest)("Antigravity provider snapshots", (it) => {
       expect((yield* republished)?.usageLimits).toEqual(failed);
     }),
   );
+
+  it.effect("refreshUsage probes immediately even after a failed read within the throttle window", () =>
+    Effect.gen(function* () {
+      const failed = {
+        checkedAt: "2026-10-09T12:00:00.000Z",
+        windows: [],
+        unavailable: { reason: "probeFailed" },
+      } satisfies ServerProviderUsageLimits;
+      const recovered = {
+        checkedAt: "2026-10-09T12:01:00.000Z",
+        windows: [{ id: "gemini-5h", kind: "session", label: "Gemini Models · 5-hour", usedPercent: 15 }],
+      } satisfies ServerProviderUsageLimits;
+      const usage = yield* Ref.make<ServerProviderUsageLimits>(failed);
+      const reads = yield* Ref.make(0);
+      const harness = yield* makeHarness({
+        probeUsage: Ref.update(reads, (count) => count + 1).pipe(Effect.andThen(Ref.get(usage))),
+      });
+      const failedPublish = yield* harness.nextPublish(
+        (snapshot) => snapshot.usageLimits?.unavailable?.reason === "probeFailed",
+      );
+      yield* harness.initialize;
+      expect((yield* failedPublish)?.usageLimits).toEqual(failed);
+      expect(yield* Ref.get(reads)).toBe(1);
+
+      yield* Ref.set(usage, recovered);
+      const recoveredPublish = yield* harness.nextPublish(
+        (snapshot) => snapshot.usageLimits?.windows.length === 1,
+      );
+      const awaitingPublish = yield* recoveredPublish.pipe(Effect.forkChild);
+      yield* Effect.yieldNow;
+      yield* harness.provider.snapshot.refreshUsage!;
+      expect((yield* Fiber.join(awaitingPublish))?.usageLimits).toEqual(recovered);
+      expect((yield* harness.provider.snapshot.getSnapshot).usageLimits).toEqual(recovered);
+      expect(yield* Ref.get(reads)).toBe(2);
+    }),
+  );
 });
 
 it.layer(makeLayerTest(true))("Antigravity periodic health checks", (it) => {
