@@ -16,10 +16,24 @@ interface SubscribeBody {
   readonly userAgent?: string;
 }
 
+export function isPushEndpoint(value: string): boolean {
+  if (value.length > 4096 || !value.startsWith("https://")) return false;
+  const url = URL.parse(value);
+  if (!url || url.username || url.password || url.protocol !== "https:") return false;
+  const host = url.hostname.replace(/\.$/, "");
+  // Push providers use DNS names. Reject all IP literals, including mapped IPv6.
+  return (
+    host.includes(".") &&
+    !host.includes(":") &&
+    !/^\d+(\.\d+){3}$/.test(host) &&
+    !/\.(localhost|local|internal)$/.test(host)
+  );
+}
+
 function parseSubscribeBody(raw: unknown): SubscribeBody | null {
   if (!raw || typeof raw !== "object") return null;
   const record = raw as Record<string, unknown>;
-  if (typeof record.endpoint !== "string" || !record.endpoint.startsWith("https://")) {
+  if (typeof record.endpoint !== "string" || !isPushEndpoint(record.endpoint)) {
     return null;
   }
   const keys = record.keys;
@@ -70,9 +84,17 @@ export const layer = Layer.unwrap(
         const raw = yield* request.json.pipe(Effect.orElseSucceed(() => null));
         const body = parseSubscribeBody(raw);
         if (!body) {
-          return HttpServerResponse.jsonUnsafe({ error: "Invalid push subscription payload" }, { status: 400 });
+          return HttpServerResponse.jsonUnsafe(
+            { error: "Invalid push subscription payload" },
+            { status: 400 },
+          );
         }
-        yield* push.subscribe(body);
+        if (!(yield* push.subscribe(body))) {
+          return HttpServerResponse.jsonUnsafe(
+            { error: "Push subscription limit reached" },
+            { status: 429 },
+          );
+        }
         const subscriptionCount = yield* push.getSubscriptionCount;
         return HttpServerResponse.jsonUnsafe({ ok: true, subscriptionCount });
       }),
@@ -86,7 +108,9 @@ export const layer = Layer.unwrap(
         const request = yield* HttpServerRequest.HttpServerRequest;
         const raw = yield* request.json.pipe(Effect.orElseSucceed(() => null));
         const endpoint =
-          raw && typeof raw === "object" && typeof (raw as { endpoint?: unknown }).endpoint === "string"
+          raw &&
+          typeof raw === "object" &&
+          typeof (raw as { endpoint?: unknown }).endpoint === "string"
             ? (raw as { endpoint: string }).endpoint
             : null;
         if (!endpoint) {

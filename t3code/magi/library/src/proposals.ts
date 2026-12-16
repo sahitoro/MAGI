@@ -46,11 +46,16 @@ export function listProposals(root: string) {
     ? readdirSync(directory).flatMap((file) => {
         if (!/^[0-9a-f-]{36}\.json$/.test(file)) return [];
         const id = file.slice(0, -5);
-        return [{
-          id,
-          proposal: JSON.parse(readFileSync(join(directory, file), "utf8")),
-          decided: existsSync(join(directory, `${id}.decision`)),
-        }];
+        try {
+          return [{
+            id,
+            proposal: JSON.parse(readFileSync(join(directory, file), "utf8")),
+            decided: existsSync(join(directory, `${id}.decision`)),
+          }];
+        } catch (error) {
+          if (error instanceof SyntaxError) return [];
+          throw error;
+        }
       })
     : [];
 }

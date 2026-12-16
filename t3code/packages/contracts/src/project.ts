@@ -577,7 +577,7 @@ export const ProjectManageEntryInput = Schema.Struct({
     Schema.NonEmptyString.check(Schema.isMaxLength(PROJECT_FILE_PATH_MAX_LENGTH)),
   ),
   /** File bytes for `upload`. */
-  contentsBase64: Schema.optionalKey(Schema.String),
+  contentsBase64: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(36_000_000))),
 });
 export type ProjectManageEntryInput = typeof ProjectManageEntryInput.Type;
 

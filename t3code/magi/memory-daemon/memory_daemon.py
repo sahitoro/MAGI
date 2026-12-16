@@ -374,6 +374,12 @@ def ingest(config: Config) -> dict[str, int]:
             continue
         project = safe_name(project)
         root = submission.get("workspace_root")
+        if isinstance(root, str) and root:
+            with index_database(config) as index:
+                here = os.path.normcase(os.path.abspath(root))
+                match = index.execute("select key from projects where root = ?", (here,)).fetchone()
+                if match:
+                    project = match[0]
         workspace = Path(root) if isinstance(root, str) and Path(root).is_dir() else None
         reasons = []
         with ledger(config) as state:
@@ -450,6 +456,17 @@ def reindex(config: Config) -> int:
     changed = 0
     present: set[str] = set()
     with index_database(config) as index:
+        aliases: dict[str, set[str]] = {}
+        for root, key in index.execute("select root, key from projects"):
+            aliases.setdefault(safe_name(Path(root).name, "root"), set()).add(key)
+        # Revisit cached files after a project mapping change or the BOM parser upgrade.
+        mapping = json.dumps(sorted((name, sorted(keys)) for name, keys in aliases.items()))
+        index.execute("create table if not exists index_state (mapping text)")
+        if index.execute("select mapping from index_state").fetchone() != (mapping,):
+            index.execute("delete from files")
+            index.execute("delete from docs")
+            index.execute("delete from index_state")
+            index.execute("insert into index_state values (?)", (mapping,))
         known = {p: (m, s) for p, m, s in index.execute("select path, mtime, size from files")}
         for file in config.vault.rglob("*.md") if config.vault.is_dir() else []:
             relative = file.relative_to(config.vault)
@@ -458,12 +475,23 @@ def reindex(config: Config) -> int:
             path = "magi/" + relative.as_posix()
             stat = file.stat()
             present.add(path)
-            if known.get(path) == (stat.st_mtime_ns, stat.st_size) or stat.st_size > MAX_SUBMISSION_BYTES:
+            if known.get(path) == (stat.st_mtime_ns, stat.st_size):
                 continue
-            content = file.read_text(encoding="utf-8", errors="replace")
+            if stat.st_size > MAX_SUBMISSION_BYTES:
+                index.execute("delete from docs where path = ?", (path,))
+                index.execute("insert or replace into files values (?, ?, ?)",
+                              (path, stat.st_mtime_ns, stat.st_size))
+                changed += 1
+                continue
+            content = file.read_text(encoding="utf-8-sig", errors="replace")
             meta, body = frontmatter(content)
             in_project = len(relative.parts) > 2 and relative.parts[0] == "10_Projects"
             project = str(meta.get("project") or (relative.parts[1] if in_project else ""))
+            candidates = aliases.get(project, set())
+            if len(candidates) == 1:
+                project = next(iter(candidates))
+            elif in_project and relative.parts[1] in candidates:
+                project = relative.parts[1]
             visibility = str(meta.get("visibility") or ("project" if project else "shared")).lower()
             if visibility not in VISIBILITIES:
                 visibility = "private"  # unreadable label: fail closed
@@ -490,7 +518,7 @@ def review(config: Config) -> Path | None:
     by_title: dict[tuple[str, str], list[tuple[str, str]]] = {}
     waiting = []
     for file in sorted(config.vault.rglob("K-*.md")):
-        meta, body = frontmatter(file.read_text(encoding="utf-8", errors="replace"))
+        meta, body = frontmatter(file.read_text(encoding="utf-8-sig", errors="replace"))
         heading = re.search(r"^#\s+(.+)$", body, re.M)
         title = " ".join(unicodedata.normalize("NFKC", heading.group(1) if heading else file.stem).lower().split())
         link, status = f"[[{file.stem}]]", str(meta.get("status") or "")
@@ -567,6 +595,7 @@ def default_config(args: argparse.Namespace) -> Config:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("command", choices=("run", "submit", "status", "review"))
+    parser.add_argument("--stderr-log")
     parser.add_argument("--db")
     parser.add_argument("--vault")
     parser.add_argument("--data")
@@ -574,6 +603,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--once", action="store_true")
     parser.add_argument("--interval", type=int, default=60)
     args = parser.parse_args(argv)
+    if args.stderr_log:
+        log = Path(args.stderr_log)
+        log.parent.mkdir(parents=True, exist_ok=True)
+        sys.stderr = log.open("a", encoding="utf-8", buffering=1)
     config = default_config(args)
     if args.command == "submit":
         if not args.file:
@@ -591,9 +624,15 @@ def main(argv: list[str] | None = None) -> int:
     if lock is None:
         print("memory daemon is already running", file=sys.stderr)
         return 1
-    prepare_vault(config)
     while True:
-        report = cycle(config)
+        try:
+            if not config.vault.parent.exists():
+                raise FileNotFoundError(config.vault.parent)
+            prepare_vault(config)
+            report = cycle(config)
+        except OSError as error:
+            report = {"vault": f"error: {error}"}
+            print(report, file=sys.stderr, flush=True)
         if args.once:
             print(json.dumps(report, ensure_ascii=False))
             return 1 if any(str(v).startswith("error:") for v in report.values()) else 0

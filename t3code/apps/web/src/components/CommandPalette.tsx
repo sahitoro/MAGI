@@ -2275,16 +2275,15 @@ function OpenCommandPaletteDialog(props: {
       },
     });
     if (createResult._tag === "Failure") {
-      if (!isAtomCommandInterrupted(createResult)) {
-        const error = squashAtomCommandFailure(createResult);
-        toastManager.add(
-          stackedThreadToast({
-            type: "error",
-            title: gt`Failed to add project`,
-            description: thrownErrorMessage(error, m) ?? gt`An error occurred.`,
-          }),
-        );
-      }
+      toastManager.add(
+        stackedThreadToast({
+          type: "error",
+          title: gt`Failed to add project`,
+          description: isAtomCommandInterrupted(createResult)
+            ? gt`The connection was interrupted before the project could be added.`
+            : (thrownErrorMessage(squashAtomCommandFailure(createResult), m) ?? gt`An error occurred.`),
+        }),
+      );
       return;
     }
 

@@ -4,8 +4,10 @@ import {
   buildRemoteOpenUrl,
   EditorId,
   type EnvironmentId,
+  type FileManagerRevealKind,
   type ResolvedKeybindingsConfig,
 } from "@t3tools/contracts";
+import { useAtomValue } from "@effect/atom-react";
 import { T, useGT, useMessages, Var } from "gt-react";
 import { memo, use, useRef } from "react";
 import { BackgroundThreadContext } from "./backgroundThread";
@@ -40,6 +42,7 @@ import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { type EditorIconOption, editorIconOptions } from "../editorIcons";
 import { announce } from "~/lib/announce";
 import { cn } from "~/lib/utils";
+import { serverEnvironment } from "~/state/server";
 import { shellEnvironment } from "~/state/shell";
 import { useAtomCommand } from "~/state/use-atom-command";
 import {
@@ -58,13 +61,14 @@ const resolveOpenInOptions = (
   platform: string,
   availableEditors: ReadonlyArray<EditorId>,
   resolve: MessageResolver,
+  fileManagerRevealKind?: FileManagerRevealKind,
 ): ReadonlyArray<OpenInOption> => {
   const availableEditorSet = new Set(availableEditors);
   return editorIconOptions(platform)
     .filter((option) => availableEditorSet.has(option.value))
     .map((option) => ({
       ...option,
-      label: editorLabelForPlatform(option.value, platform, resolve),
+      label: editorLabelForPlatform(option.value, platform, resolve, fileManagerRevealKind),
     }));
 };
 
@@ -109,6 +113,7 @@ export const OpenInPicker = memo(function OpenInPicker({
   const remoteCapableEditors = useRemoteCapableEditors();
   const [remoteHintSeen, markRemoteHintSeen] = useRemoteOpenHint();
   const environmentLabel = useEnvironment(environmentId)?.label ?? null;
+  const serverConfig = useAtomValue(serverEnvironment.configValueAtom(environmentId));
   // Remote editors run on the viewing machine; only desktop can probe that PATH.
   const effectiveEditors = remote.mode === "local-exec" ? availableEditors : remoteCapableEditors;
   const [preferredEditor, setPreferredEditor] = usePreferredEditor(effectiveEditors);
@@ -155,7 +160,12 @@ export const OpenInPicker = memo(function OpenInPicker({
   );
 
   const backgroundThread = use(BackgroundThreadContext);
-  const options = resolveOpenInOptions(navigator.platform, effectiveEditors, messages);
+  const options = resolveOpenInOptions(
+    navigator.platform,
+    effectiveEditors,
+    messages,
+    serverConfig?.shellRevealInFileManagerKind,
+  );
   const primaryOption = options.find(({ value }) => value === preferredEditor) ?? null;
   const primaryLabel = isPanel
     ? primaryOption
@@ -271,7 +281,12 @@ export const OpenInPicker = memo(function OpenInPicker({
       {...(enableShortcut && !backgroundThread ? { [OPEN_FAVORITE_EDITOR_ATTRIBUTE]: "" } : {})}
       onClick={() => {
         if (!preferredEditor) return;
-        const label = editorLabelForPlatform(preferredEditor, navigator.platform);
+        const label = editorLabelForPlatform(
+          preferredEditor,
+          navigator.platform,
+          messages,
+          serverConfig?.shellRevealInFileManagerKind,
+        );
         void openInEditor(preferredEditor).then((opened) => {
           if (opened) announce(gt`Opened in ${{ editor: label }}`);
         });

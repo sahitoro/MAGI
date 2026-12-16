@@ -33,7 +33,8 @@ export function FileManageDialog(props: {
   const [name, setName] = useState(request.kind === "rename" ? baseName(request.path) : "");
   const [busy, setBusy] = useState(false);
   const trimmed = name.trim();
-  const invalid = request.kind !== "trash" && (trimmed === "" || /[\\/]/.test(trimmed));
+  const invalid = request.kind !== "trash" &&
+    (trimmed === "" || trimmed === "." || trimmed === ".." || trimmed.includes("\0") || /[\\/]/.test(trimmed));
   const title =
     request.kind === "mkdir"
       ? gt`New folder`
@@ -52,8 +53,11 @@ export function FileManageDialog(props: {
             event.preventDefault();
             if (invalid || busy) return;
             setBusy(true);
-            await props.onSubmit(request, trimmed);
-            setBusy(false);
+            try {
+              await props.onSubmit(request, trimmed);
+            } finally {
+              setBusy(false);
+            }
           }}
         >
           <DialogHeader>
@@ -62,7 +66,7 @@ export function FileManageDialog(props: {
           <DialogPanel>
             {request.kind === "trash" ? (
               <p className="text-sm">
-                {gt`Move "${{ name: baseName(request.path) }}" to the Trash on the host Mac?`}
+                {gt`Move "${{ name: baseName(request.path) }}" to the Trash on the host computer?`}
               </p>
             ) : (
               <div className="flex flex-col gap-2">

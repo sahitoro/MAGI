@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, writeFileSync, mkdtempSync, rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
@@ -28,6 +28,17 @@ describe("vault index", () => {
         project.run(process.platform === "win32" ? dir.toLowerCase() : dir, key);
       }
       db.close();
+
+      const work = path.join(root, "linked");
+      const admin = path.join(mine, ".git", "worktrees", "linked");
+      mkdirSync(admin, { recursive: true });
+      mkdirSync(work);
+      writeFileSync(path.join(work, ".git"), "gitdir: " + admin);
+      writeFileSync(path.join(admin, "commondir"), "../..");
+      writeFileSync(path.join(admin, "gitdir"), path.join(work, ".git"));
+      const linked = openVaultIndex(indexPath, path.join(work, "src"));
+      assert.match(linked.read("magi/a.md"), /収束/);
+      assert.throws(() => linked.read("magi/b.md"));
 
       const inside = openVaultIndex(indexPath, path.join(mine, "src"));
       for (const query of ["収束しない", "計算"]) {

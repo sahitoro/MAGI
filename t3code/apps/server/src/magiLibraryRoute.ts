@@ -1,5 +1,10 @@
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+// @effect-diagnostics nodeBuiltinImport:off
+import { AuthOrchestrationReadScope } from "@t3tools/contracts";
+import { parse } from "yaml";
+import { authenticateRawRouteWithScope } from "./http.ts";
+import { existsSync, realpathSync, statSync, readdirSync, readFileSync } from "node:fs";
 import os from "node:os";
+import { createRequire } from "node:module";
 import path from "node:path";
 import * as Effect from "effect/Effect";
 import { HttpRouter, HttpServerResponse } from "effect/http";
@@ -109,53 +114,106 @@ function scanProposals(root: string): MagiProposalSummary[] {
   return items.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 }
 
-function scanSkills(root: string): MagiSkillSummary[] {
-  const candidates = [path.join(root, "approved-skills"), path.join(root, "skills")];
+function scanSkills(candidates: string[]): MagiSkillSummary[] {
   const seen = new Set<string>();
   const skills: MagiSkillSummary[] = [];
   for (const dir of candidates) {
     if (!existsSync(dir)) continue;
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
-      if (!entry.isDirectory() || seen.has(entry.name)) continue;
-      const skillFile = path.join(dir, entry.name, "SKILL.md");
-      if (!existsSync(skillFile)) continue;
-      seen.add(entry.name);
+      if (seen.has(entry.name)) continue;
       try {
-        const raw = readFileSync(skillFile, "utf8");
-        const descMatch = raw.match(/^description:\s*(.+)$/m);
-        const description = descMatch?.[1]?.trim().replace(/^["']|["']$/g, "") ?? "";
+        const folder = realpathSync(path.join(dir, entry.name));
+        if (!statSync(folder).isDirectory()) continue;
+        const raw = readFileSync(path.join(folder, "SKILL.md"), "utf8");
+        const header = raw.match(/^\uFEFF?---[ \t]*\r?\n([\s\S]*?)(?<=\n)---[ \t]*(?:\r?\n|$)/)?.[1];
+        let description = "";
+        try {
+          const metadata = header ? parse(header) as { description?: unknown } | null : null;
+          if (typeof metadata?.description === "string") description = metadata.description.trim();
+        } catch {
+          description = header?.match(/^description:[ \t]*(.+)$/m)?.[1]?.trim() ?? "";
+        }
+        seen.add(entry.name);
         skills.push({ name: entry.name, description });
       } catch {
-        skills.push({ name: entry.name, description: "" });
+        // Ignore inaccessible or broken junctions.
       }
     }
   }
   return skills.sort((a, b) => a.name.localeCompare(b.name));
 }
 
-function resolveMagiLibraryRoot(baseDir: string): string {
-  const fromEnv = process.env.MAGI_LIBRARY_ROOT?.trim();
-  if (fromEnv) return path.resolve(fromEnv);
-  const siblingProjectLibrary = path.join(baseDir, "project-library");
-  if (existsSync(siblingProjectLibrary)) return siblingProjectLibrary;
-  return path.join(os.homedir(), "MAGI-library");
+function vaultDocs(file: string): MagiDocSummary[] {
+  if (!existsSync(file)) return [];
+  try {
+    const { DatabaseSync } = createRequire(import.meta.url)("node:sqlite") as typeof import("node:sqlite");
+    const db = new DatabaseSync(file, { readOnly: true });
+    try {
+      return db.prepare(
+        "SELECT path, title, substr(body, 1, 180) AS excerpt FROM docs WHERE visibility != 'private' ORDER BY path",
+      ).all().map(row => ({
+        path: String(row.path).replaceAll("\\", "/"),
+        title: String(row.title || row.path),
+        excerpt: String(row.excerpt ?? ""),
+      }));
+    } finally {
+      db.close();
+    }
+  } catch {
+    return [];
+  }
+}
+
+export function readMagiLibrary(baseDir: string, home: string, override?: string) {
+  const roots = [...new Set([
+    ...(override?.trim() ? [path.resolve(override.trim())] : []),
+    path.join(baseDir, "project-library"),
+    path.join(home, "MAGI-library"),
+  ])];
+  const cache = path.join(baseDir, "caches", "skills");
+  const index = path.join(baseDir, "memory-archive", "memory-fts5.sqlite");
+  const docs = new Map<string, MagiDocSummary>();
+  const proposals = new Map<string, MagiProposalSummary>();
+  for (const root of roots) {
+    for (const sub of ["knowledge", "library"] as const) {
+      for (const doc of scanMarkdownDir(root, sub)) {
+        if (!docs.has(doc.path)) docs.set(doc.path, doc);
+      }
+    }
+    for (const item of scanProposals(root)) {
+      if (!proposals.has(item.id)) proposals.set(item.id, item);
+    }
+  }
+  for (const doc of vaultDocs(index)) {
+    if (!docs.has(doc.path)) docs.set(doc.path, doc);
+  }
+  const all = [...docs.values()];
+  return {
+    root: roots.find(existsSync) ?? path.join(home, "MAGI-library"),
+    exists: [...roots, cache, index].some(existsSync),
+    knowledge: all.filter(doc => !doc.path.startsWith("library/")),
+    library: all.filter(doc => doc.path.startsWith("library/")),
+    proposals: [...proposals.values()].sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
+    approvedSkills: scanSkills([
+      ...roots.slice(0, -1).map(root => path.join(root, "skills")),
+      cache,
+      path.join(home, "MAGI-library", "skills"),
+      ...roots.map(root => path.join(root, "approved-skills")),
+    ]),
+  };
+}
+
+function configuredLibrary(baseDir: string) {
+  return readMagiLibrary(baseDir, os.homedir(), process.env.MAGI_LIBRARY_ROOT);
 }
 
 export const layerMagiLibraryRoute = HttpRouter.add(
   "GET",
   "/api/magi/library",
   Effect.gen(function* () {
+    yield* authenticateRawRouteWithScope(AuthOrchestrationReadScope);
     const config = yield* ServerConfig.ServerConfig;
-    const root = resolveMagiLibraryRoot(config.baseDir);
-    const exists = existsSync(root);
-    const payload = {
-      root,
-      exists,
-      knowledge: exists ? scanMarkdownDir(root, "knowledge") : [],
-      library: exists ? scanMarkdownDir(root, "library") : [],
-      proposals: exists ? scanProposals(root) : [],
-      approvedSkills: exists ? scanSkills(root) : [],
-    };
+    const payload = configuredLibrary(config.baseDir);
     return HttpServerResponse.jsonUnsafe(payload);
   }),
 );

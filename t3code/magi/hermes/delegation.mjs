@@ -121,8 +121,10 @@ async function runTool(name, args) {
     let status = (thread.latestRunId === receipt.runId || thread.activeRunId === receipt.runId)
       ? thread.status
       : "run-superseded";
-    if (status === "completed" && !thread.settled) status = "needs-review";
-    if (status === "completed" && !previous) status = "needs-review";
+    if (status === "completed" && (thread.activeRunId !== null || thread.pendingRequestCount !== 0 ||
+        thread.pendingBackgroundTasks?.length || !previous)) {
+      status = "needs-review";
+    }
     if (status === "completed" && previous) {
       try {
         const current = verify(thread.worktreePath);
@@ -148,7 +150,8 @@ async function runTool(name, args) {
   writeOnce(receiptPath, launch);
   if (name === "record_delegation") return { ...launch, model: thread.model, worktree: thread.worktreePath };
   const reply = messages.findLast((message) => message.role === "assistant");
-  if (!thread.worktreePath || thread.status !== "completed" || !thread.settled ||
+  if (!thread.worktreePath || thread.status !== "completed" || thread.activeRunId !== null ||
+      thread.pendingRequestCount !== 0 || thread.pendingBackgroundTasks?.length || thread.latestRunId !== args.runId ||
       reply?.runId !== args.runId || /\b(?:WAITING_FOR_COMMAND|AWAITING_APPROVAL)\b/i.test(reply.text)) {
     throw new Error("T3 has no matching completed run for this request.");
   }

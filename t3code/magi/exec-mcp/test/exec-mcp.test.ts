@@ -453,7 +453,28 @@ describe("magi/exec-mcp", () => {
     } finally {
       rl.close();
       if (child.exitCode === null) child.kill();
-      fs.rmSync(tempDir, { recursive: true, force: true });
+      fs.rmSync(tempDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
     }
   });
+});
+
+it("rejects an external junction and checks cancellation before spawn", async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "magi-root-"));
+  try {
+    fs.symlinkSync(os.tmpdir(), path.join(root, "outside"), "junction");
+    await assert.rejects(
+      runBlockingCommand({ command: "echo test", cwd: "outside" }, { allowedRoot: root }),
+      /outside allowed root/,
+    );
+    fs.mkdirSync(path.join(root, "..valid"));
+    await assert.rejects(
+      runBlockingCommand(
+        { command: "echo test", cwd: "..valid" },
+        { allowedRoot: root, signal: AbortSignal.abort() },
+      ),
+      { name: "AbortError" },
+    );
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
 });

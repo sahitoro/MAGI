@@ -123,6 +123,11 @@ const toJson = (value: unknown): string => JSON.stringify(value);
 
 const parseJson = (value: string): unknown => {
   try {
+    return JSON.parse(value);
+  } catch {
+    // The CLI may prefix the final JSON line with diagnostics.
+  }
+  try {
     return JSON.parse(value.trim().split("\n").at(-1) ?? "");
   } catch {
     return null;
@@ -544,17 +549,7 @@ const make = Effect.fn("ProjectMonitorService.make")(function* () {
       } as ProjectMonitorCommandResult;
     });
 
-    if (input.command.type === "register" && state.links[input.pmProjectId] === undefined) {
-      state = {
-        ...state,
-        links: {
-          ...state.links,
-          [input.pmProjectId]: { magiProjectId: null, autoRecord: false, threads: {} },
-        },
-      };
-      yield* save(state);
-    }
-    if (state.links[input.pmProjectId] === undefined) {
+    if (input.command.type !== "register" && state.links[input.pmProjectId] === undefined) {
       return yield* finish(false, null, "この案件は Radar に追加されていません。");
     }
     if (input.command.type === "ack") {
@@ -578,7 +573,6 @@ const make = Effect.fn("ProjectMonitorService.make")(function* () {
 
     const out = yield* pm(state, yield* commandArgs(input));
     const result = parseJson(out.stdout) as { event_id?: string; state?: string } | null;
-    state = yield* refreshCase(state, input.pmProjectId);
     if (out.code !== 0) {
       const detail = out.stderr.trim() || out.stdout.trim();
       return yield* finish(
@@ -587,6 +581,17 @@ const make = Effect.fn("ProjectMonitorService.make")(function* () {
         out.spawnFailed ? MESSAGES.cli_missing : `記録できませんでした: ${detail}`,
       );
     }
+    if (input.command.type === "register" && state.links[input.pmProjectId] === undefined) {
+      state = {
+        ...state,
+        links: {
+          ...state.links,
+          [input.pmProjectId]: { magiProjectId: null, autoRecord: false, threads: {} },
+        },
+      };
+      yield* save(state);
+    }
+    state = yield* refreshCase(state, input.pmProjectId);
     const message =
       result?.state === "queued_local"
         ? "前の記録の反映を待つため、順番待ちにしました。"
@@ -651,7 +656,8 @@ const make = Effect.fn("ProjectMonitorService.make")(function* () {
     if (state.resumed[key] !== undefined) return refuse("この回答からはすでに再開しています。");
 
     if (request.status === "answered") {
-      yield* pm(state, ackArgs(input.pmProjectId, request.id, response.eventId));
+      const ack = yield* pm(state, ackArgs(input.pmProjectId, request.id, response.eventId));
+      if (ack.code !== 0) return refuse("回答の受領に失敗しました。再度お試しください。");
     }
     state = { ...state, resumed: { ...state.resumed, [key]: yield* now } };
     yield* save(state);

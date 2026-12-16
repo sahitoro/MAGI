@@ -50,7 +50,21 @@ fs.cpSync(webDist, path.join(serverOut, "dist", "client"), { recursive: true, fi
 
 // 3. Runtime externals the bundle loads from node_modules (native addons etc.), installed for the build host platform.
 const serverPkg = JSON.parse(fs.readFileSync(path.join(t3, "apps", "server", "package.json"), "utf8"));
-const externalPrefixes = ["@cursor/sdk", "playwright-core", "node-pty", "ffi-rs", "@ff-labs/", "transcribe-cpp", "koffi"];
+const externalPrefixes = [
+  "@cursor/sdk",
+  "playwright-core",
+  "node-pty",
+  "ffi-rs",
+  "@ff-labs/",
+  "transcribe-cpp",
+  "koffi",
+  "undici",
+  "zod",
+  "@bufbuild/protobuf",
+  "@connectrpc/",
+  "@statsig/",
+  "@fastify/busboy",
+];
 const serverRequire = createRequire(path.join(t3, "apps", "server", "package.json"));
 const installedVersion = (name) => {
   try {

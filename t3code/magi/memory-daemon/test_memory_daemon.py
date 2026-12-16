@@ -169,6 +169,38 @@ class MemoryDaemonTest(unittest.TestCase):
         with daemon.index_database(self.config) as index:
             self.assertEqual(index.execute("select count(*) from docs where path like '%K-%'").fetchone()[0], 0)
 
+    def test_bom_private_and_oversize_remove_previous_hits(self):
+        note = self.config.vault / "public.md"
+        note.write_text("# public", encoding="utf-8")
+        daemon.reindex(self.config)
+        private = self.config.vault / "private.md"
+        private.write_text("---\nvisibility: private\n---\n# secret", encoding="utf-8-sig")
+        note.write_text("x" * (daemon.MAX_SUBMISSION_BYTES + 1), encoding="utf-8")
+        daemon.reindex(self.config)
+        with daemon.index_database(self.config) as index:
+            self.assertEqual(index.execute("select count(*) from docs where path in "
+                                           "('magi/public.md','magi/private.md')").fetchone(), (0,))
+            self.assertEqual(index.execute("select size from files where path='magi/public.md'").fetchone(),
+                             (daemon.MAX_SUBMISSION_BYTES + 1,))
+
+    def test_canonical_and_legacy_project_keys(self):
+        key = self.workspace.name + "-abc123"
+        daemon.write_projects(self.config, {"abc123": (key, str(self.workspace))})
+        self.submit(item(), workspace_root=str(self.workspace), project_id="old")
+        self.assertIn(key, str(next(iter(self.notes()))))
+        (self.config.vault / "legacy.md").write_text(
+            f"---\nproject: {self.workspace.name}\n---\n# Legacy", encoding="utf-8")
+        daemon.reindex(self.config)
+        with daemon.index_database(self.config) as index:
+            self.assertEqual(index.execute("select project from docs where title='Legacy'").fetchone(), (key,))
+
+    def test_reject_external_references(self):
+        outside = Path(self.tmp.name) / "outside.md"
+        outside.touch()
+        errors = refresh.validate(self.config, self.handoff(
+            changed_files=["../outside.md"], memory_refs=["magi/../../outside.md"]))
+        self.assertEqual(len(errors), 2)
+
     def handoff(self, **overrides):
         (self.workspace / "solver.py").write_text("x")
         base = {"schema_version": 1, "goal": "収束を確認する", "next_actions": ["テストを実行"],

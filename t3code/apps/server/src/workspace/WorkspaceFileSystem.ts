@@ -160,10 +160,29 @@ export class WorkspaceFileSystem extends Context.Service<
 >()("t3/workspace/WorkspaceFileSystem") {}
 
 // Finder puts the item in the Mac's Trash and keeps "Put Back"; the path travels as argv, not script text.
-const moveToMacTrash = (absolutePath: string) =>
+const moveToTrash = (absolutePath: string) =>
   new Promise<void>((resolve, reject) => {
+    if (HostProcess.Platform.defaultValue() === "win32") {
+      const script = [
+        "$ErrorActionPreference = 'Stop'",
+        "Add-Type -AssemblyName Microsoft.VisualBasic",
+        "$p = $env:MAGI_TRASH_PATH",
+        "if ([IO.File]::GetAttributes($p) -band [IO.FileAttributes]::Directory) {",
+        "  [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteDirectory($p, 'OnlyErrorDialogs', 'SendToRecycleBin', 'ThrowException')",
+        "} else {",
+        "  [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteFile($p, 'OnlyErrorDialogs', 'SendToRecycleBin', 'ThrowException')",
+        "}",
+      ].join("\n");
+      NodeChildProcess.execFile(
+        "powershell.exe",
+        ["-NoProfile", "-NonInteractive", "-Command", script],
+        { windowsHide: true, env: { ...process.env, MAGI_TRASH_PATH: absolutePath } },
+        (error) => (error ? reject(error) : resolve()),
+      );
+      return;
+    }
     if (HostProcess.Platform.defaultValue() !== "darwin") {
-      reject(new Error("Moving to the trash is only supported on macOS servers."));
+      reject(new Error("Moving to the trash is only supported on Windows and macOS servers."));
       return;
     }
     NodeChildProcess.execFile(
@@ -560,6 +579,7 @@ export const make = Effect.gen(function* () {
   // Resolve existing ancestors and reject dangling links so creation cannot follow symlinks outside root.
   const resolveWriteTarget = Effect.fn("WorkspaceFileSystem.resolveWriteTarget")(function* (
     input: ProjectWriteFileInput,
+    preserveLeaf = false,
   ) {
     const target = yield* workspacePaths.resolveRelativePathWithinRoot({
       workspaceRoot: input.cwd,
@@ -583,7 +603,7 @@ export const make = Effect.gen(function* () {
     const segments = path.relative(input.cwd, target.absolutePath).split(path.sep);
     const realTargetPath = yield* Effect.tryPromise({
       try: async () => {
-        for (let depth = segments.length; depth > 0; depth--) {
+        for (let depth = segments.length - (preserveLeaf ? 1 : 0); depth > 0; depth--) {
           const candidate = path.join(realWorkspaceRoot, ...segments.slice(0, depth));
           try {
             return path.join(await NodeFSP.realpath(candidate), ...segments.slice(depth));
@@ -625,6 +645,7 @@ export const make = Effect.gen(function* () {
       }),
     );
     if (
+      (preserveLeaf && path.relative(realWorkspaceRoot, realTargetPath) === "") ||
       !isInsideRealRoot(realWorkspaceRoot, realTargetPath) ||
       (yield* inGitFolder(realTargetPath)) ||
       (yield* inGitFolder(namedTargetPath))
@@ -701,11 +722,14 @@ export const make = Effect.gen(function* () {
     "WorkspaceFileSystem.manageEntry",
   )(function* (input) {
     yield* knownWorkspaces.assertContains(input.cwd);
-    const source = yield* resolveWriteTarget({
-      cwd: input.cwd,
-      relativePath: input.relativePath,
-      contents: "",
-    });
+    const source = yield* resolveWriteTarget(
+      {
+        cwd: input.cwd,
+        relativePath: input.relativePath,
+        contents: "",
+      },
+      input.action === "rename" || input.action === "trash",
+    );
     const fail = (
       operation: "make-directory" | "write-file" | "rename" | "trash" | "stat",
       operationPath: string,
@@ -740,23 +764,39 @@ export const make = Effect.gen(function* () {
         });
       }
       yield* Effect.tryPromise({
-        try: () => moveToMacTrash(source.realTargetPath),
+        try: async () => {
+          await NodeFSP.lstat(source.realTargetPath);
+          await moveToTrash(source.realTargetPath);
+        },
         catch: (cause) => fail("trash", source.realTargetPath, cause),
       });
     } else if (input.action === "rename") {
-      const destination = yield* resolveWriteTarget({
-        cwd: input.cwd,
-        relativePath: input.newRelativePath ?? input.relativePath,
-        contents: "",
-      });
+      const destination = yield* resolveWriteTarget(
+        {
+          cwd: input.cwd,
+          relativePath: input.newRelativePath ?? input.relativePath,
+          contents: "",
+        },
+        true,
+      );
       yield* Effect.tryPromise({
         try: async () => {
-          if (
-            await NodeFSP.lstat(destination.realTargetPath).then(
-              () => true,
-              () => false,
-            )
-          ) {
+          const from = source.realTargetPath;
+          const to = destination.realTargetPath;
+          const entry = await NodeFSP.lstat(from, { bigint: true });
+          const existing = await NodeFSP.lstat(to, { bigint: true }).catch(
+            (error: NodeJS.ErrnoException) => {
+              if (error.code === "ENOENT") return null;
+              throw error;
+            },
+          );
+          const caseOnly =
+            HostProcess.Platform.defaultValue() === "win32" &&
+            from !== to &&
+            from.toLowerCase() === to.toLowerCase() &&
+            existing?.dev === entry.dev &&
+            existing.ino === entry.ino;
+          if (existing && !caseOnly) {
             throw new Error(`'${destination.relativePath}' already exists.`);
           }
           await NodeFSP.mkdir(path.dirname(destination.realTargetPath), { recursive: true });

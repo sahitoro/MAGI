@@ -18,7 +18,18 @@ import { envCommands, planEnv } from "../src/env.ts";
 import { addToLibrary, readDocument, search } from "../src/knowledge.ts";
 import { handle } from "../src/mcpServer.ts";
 import { layout, skillTargets } from "../src/paths.ts";
-import { applyImport, applySync, groupSkills, planImport, planSync } from "../src/skills.ts";
+import {
+  applyImport,
+  applySync,
+  groupSkills,
+  mirrorSkills,
+  planImport,
+  planSync,
+  pruneStaleLinks,
+  readFrontmatter,
+  scanSkills,
+  writeAntigravitySkillsJson,
+} from "../src/skills.ts";
 
 const scratch = mkdtempSync(join(tmpdir(), "magi-library-test-"));
 after(() => rmSync(scratch, { recursive: true, force: true }));
@@ -42,6 +53,20 @@ function skill(parent: string, name: string, body = "body") {
 }
 
 describe("skills", () => {
+  it("links the actual folder under its declared name and tolerates cycles", () => {
+    const { home, root } = fresh();
+    const source = join(home, "source");
+    const dir = skill(source, "physical");
+    writeFileSync(join(dir, "SKILL.md"), "---\nname: logical\n---\n");
+    symlinkSync(dir, join(dir, "loop"), "junction");
+    const targets = skillTargets({}, home);
+    const actions = planSync(root, targets, source);
+    assert.equal(actions[0]?.sourceDir, realpathSync(dir));
+    applySync(root, actions, { replace: false });
+    assert.deepEqual(pruneStaleLinks(targets, new Set(actions.map(a => a.name)), [source]), []);
+    assert.equal(realpathSync(join(targets[0]!.dir, "logical")), realpathSync(dir));
+  });
+
   it("counts a linked copy once and reports same-named skills with different content", () => {
     const { home } = fresh();
     const agents = join(home, ".agents", "skills");
@@ -122,6 +147,55 @@ describe("skills", () => {
     assert.equal(result.backedUp.length, 1);
     assert.match(readFileSync(join(result.backedUp[0]!, "SKILL.md"), "utf8"), /someone else's/);
     assert.ok(planSync(root, targets).every((action) => action.kind === "linked"));
+  });
+
+  it("parses multiline frontmatter, scans without hashing, mirrors, prunes stale links, and writes Antigravity skills.json", () => {
+    const { home, root } = fresh();
+    const master = join(home, "master-skills");
+    const mirror = join(home, "local-cache-skills");
+    const targets = skillTargets({}, home);
+
+    const sDir = join(master, "multi");
+    mkdirSync(sDir, { recursive: true });
+    writeFileSync(
+      join(sDir, "SKILL.md"),
+      "---\nname: multi\ndescription: >-\n  First line\n  second line.\n---\nbody\n",
+    );
+    skill(master, "keep");
+
+    const parsed = readFrontmatter(readFileSync(join(sDir, "SKILL.md"), "utf8"));
+    assert.equal(parsed.description, "First line second line.");
+
+    const fast = scanSkills(master, { includeHash: false });
+    assert.equal(fast.length, 2);
+    assert.ok(fast.every((s) => s.hash === ""));
+
+    const mirrored1 = mirrorSkills(master, mirror);
+    assert.deepEqual(mirrored1.copied, ["keep", "multi"]);
+    assert.deepEqual(mirrored1.removed, []);
+
+    const plan = planSync(root, targets, mirror);
+    applySync(root, plan, { replace: false, sourceDir: mirror });
+
+    // Remove "multi" from master, re-mirror, and prune stale links while keeping real local folders safe.
+    rmSync(sDir, { recursive: true, force: true });
+    const mirrored2 = mirrorSkills(master, mirror);
+    assert.deepEqual(mirrored2.removed, ["multi"]);
+
+    const claude = targets.find((t) => t.id === "claude")!.dir;
+    skill(claude, "local-only-dir", "preserve me");
+    const pruned = pruneStaleLinks(targets, new Set(["keep"]), [master, mirror]);
+    assert.equal(pruned.length, 3);
+    assert.ok(!existsSync(join(claude, "multi")));
+    assert.ok(existsSync(join(claude, "local-only-dir", "SKILL.md")));
+
+    const agJson = join(home, ".gemini", "config", "skills.json");
+    writeAntigravitySkillsJson(agJson, mirror, ["keep"]);
+    const written = JSON.parse(readFileSync(agJson, "utf8")) as {
+      entries: { path: string; include_only: string[] }[];
+    };
+    assert.deepEqual(written.entries[0]!.include_only, ["keep"]);
+    assert.ok(!written.entries[0]!.path.includes("\\"));
   });
 });
 

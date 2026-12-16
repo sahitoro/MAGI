@@ -902,6 +902,85 @@ it.effect("does not ask Explorer to select a file that does not exist", () =>
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 
+it.effect("uses Arke on Windows for folder open and reveal while keeping default app for file open", () =>
+  Effect.gen(function* () {
+    const fileSystem = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const tempRoot = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-arke-" });
+    const arkeDir = path.join(tempRoot, "Programs", "Arke");
+    const arkeExe = path.join(arkeDir, "arke.exe");
+    const workspaceDir = path.join(tempRoot, "workspace");
+    const nestedDir = path.join(workspaceDir, "sub");
+    const sampleFile = path.join(workspaceDir, "report.txt");
+    yield* fileSystem.makeDirectory(arkeDir, { recursive: true });
+    yield* fileSystem.makeDirectory(nestedDir, { recursive: true });
+    yield* fileSystem.writeFileString(arkeExe, "");
+    yield* fileSystem.writeFileString(sampleFile, "hello");
+
+    const spawned: ChildProcess.StandardCommand[] = [];
+    const verbatim: Array<readonly [string, ReadonlyArray<string>]> = [];
+    const revealKind = yield* Effect.gen(function* () {
+      const launcher = yield* ExternalLauncher.ExternalLauncher;
+      const kind = yield* launcher.resolveFileManagerRevealKind();
+      yield* launcher.launchEditor({ editor: "file-manager", cwd: workspaceDir });
+      yield* launcher.launchEditor({ editor: "file-manager", cwd: sampleFile, reveal: true });
+      yield* launcher.launchEditor({ editor: "file-manager", cwd: nestedDir, reveal: true });
+      yield* launcher.launchEditor({ editor: "file-manager", cwd: sampleFile });
+      return kind;
+    }).pipe(
+      Effect.provideService(WindowsVerbatimSpawn, (command, args) =>
+        Effect.sync(() => verbatim.push([command, args])),
+      ),
+      Effect.provide(
+        layerTest({
+          platform: "win32",
+          env: {
+            LOCALAPPDATA: tempRoot,
+            PATH: "",
+            PATHEXT: ".EXE",
+            SYSTEMROOT: "C:\\Windows",
+          },
+          onSpawn: (command) => spawned.push(command),
+        }),
+      ),
+    );
+
+    assert.equal(revealKind, "arke");
+    assert.deepEqual(verbatim, []);
+    assert.equal(spawned.length, 4);
+
+    assert.equal(spawned[0]?.command, `${tempRoot.replace(/[\\/]+$/, "")}\\Programs\\Arke\\arke.exe`);
+    assert.equal(spawned[0]?.args[0], "--api");
+    assert.deepEqual(JSON.parse(String(spawned[0]!.args[1]!)), {
+      v: 1,
+      cmd: "open",
+      path: workspaceDir.replaceAll("/", "\\"),
+      new_tab: true,
+    });
+
+    assert.equal(spawned[1]?.command, `${tempRoot.replace(/[\\/]+$/, "")}\\Programs\\Arke\\arke.exe`);
+    assert.equal(spawned[1]?.args[0], "--api");
+    assert.deepEqual(JSON.parse(String(spawned[1]!.args[1]!)), {
+      v: 1,
+      cmd: "open",
+      path: sampleFile.replaceAll("/", "\\"),
+      new_tab: true,
+    });
+
+    assert.equal(spawned[2]?.command, `${tempRoot.replace(/[\\/]+$/, "")}\\Programs\\Arke\\arke.exe`);
+    assert.equal(spawned[2]?.args[0], "--api");
+    assert.deepEqual(JSON.parse(String(spawned[2]!.args[1]!)), {
+      v: 1,
+      cmd: "open",
+      path: workspaceDir.replaceAll("/", "\\"),
+      select: ["sub"],
+      new_tab: true,
+    });
+
+    assert.equal(spawned[3]?.command, "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe");
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
 for (const wsl of [false, true]) {
   it.effect.skipIf(windowsHost)(
     "selects a file over D-Bus on " + (wsl ? "WSLg without interop PowerShell" : "Linux"),

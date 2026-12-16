@@ -10,6 +10,8 @@ const { values } = parseArgs({ options: {
   model: { type: "string" },
   "hermes-model": { type: "string", default: "gpt-5.6-sol" },
   "library-root": { type: "string" },
+  index: { type: "string" },
+  "skills-dir": { type: "string" },
   "base-dir": { type: "string" },
 } });
 const workspace = fileURLToPath(new URL("../../../", import.meta.url));
@@ -25,7 +27,10 @@ const config = {
   mcp_servers: {
     magi_library: {
       command: process.execPath,
-      args: [source("../library/cli.ts"), "serve", "--root", library, "--proposal-author", "hermes"],
+      args: [source("../library/cli.ts"), "serve", "--root", library,
+        "--index", resolve(values.index ?? join(state, "memory-archive", "memory-fts5.sqlite")),
+        "--skills-dir", resolve(values["skills-dir"] ?? source("./skills/")),
+        "--proposal-author", "hermes"],
     },
   },
 };

@@ -1,5 +1,5 @@
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, realpathSync } from "node:fs";
 import path from "node:path";
 
 export const DEFAULT_TIMEOUT_MS = 30 * 60 * 1000; // 30 minutes
@@ -93,6 +93,13 @@ export function killProcessTree(pid: number | undefined): void {
   }
   try {
     process.kill(-pid, "SIGTERM");
+    setTimeout(() => {
+      try {
+        process.kill(-pid, "SIGKILL");
+      } catch {
+        // The process group has already exited.
+      }
+    }, 1500).unref();
   } catch {
     try {
       process.kill(pid, "SIGKILL");
@@ -117,12 +124,16 @@ export async function runBlockingCommand(
   }
 
   const baseDir = options?.allowedRoot ? path.resolve(options.allowedRoot) : process.cwd();
-  const resolvedCwd = input.cwd ? path.resolve(baseDir, input.cwd) : baseDir;
+  let resolvedCwd = input.cwd ? path.resolve(baseDir, input.cwd) : baseDir;
   if (options?.allowedRoot) {
-    const rel = path.relative(baseDir, resolvedCwd);
-    if (rel.startsWith("..") || path.isAbsolute(rel)) {
-      throw new Error(`cwd '${resolvedCwd}' is outside allowed root '${baseDir}'.`);
-    }
+    const assertInside = (rel: string) => {
+      if (rel === ".." || rel.startsWith(".." + path.sep) || path.isAbsolute(rel)) {
+        throw new Error(`cwd '${resolvedCwd}' is outside allowed root '${baseDir}'.`);
+      }
+    };
+    assertInside(path.relative(baseDir, resolvedCwd));
+    resolvedCwd = realpathSync(resolvedCwd);
+    assertInside(path.relative(realpathSync(baseDir), resolvedCwd));
   }
   if (!existsSync(resolvedCwd)) {
     throw new Error(`cwd does not exist: ${resolvedCwd}`);
@@ -159,6 +170,7 @@ export async function runBlockingCommand(
     : { file: input.executable!, args: [...(input.args ?? [])] };
 
   return await new Promise<BlockingCommandResult>((resolve, reject) => {
+    options?.signal?.throwIfAborted();
     const child = spawn(spawnTarget.file, spawnTarget.args, {
       cwd: resolvedCwd,
       env: childEnv,

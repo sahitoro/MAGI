@@ -50,12 +50,23 @@ export async function enableWebPush(): Promise<void> {
   const registration = await navigator.serviceWorker.register(SW_URL, { scope: "/" });
   await navigator.serviceWorker.ready;
   const publicKey = await getPublicKey();
-  const existing = await registration.pushManager.getSubscription();
+  const applicationServerKey = urlBase64ToUint8Array(publicKey);
+  let existing = await registration.pushManager.getSubscription();
+  if (existing) {
+    const key = new Uint8Array(existing.options.applicationServerKey ?? new ArrayBuffer(0));
+    if (
+      key.length !== applicationServerKey.length ||
+      key.some((byte, i) => byte !== applicationServerKey[i])
+    ) {
+      await existing.unsubscribe();
+      existing = null;
+    }
+  }
   const subscription =
     existing ??
     (await registration.pushManager.subscribe({
       userVisibleOnly: true,
-      applicationServerKey: urlBase64ToUint8Array(publicKey),
+      applicationServerKey,
     }));
   try {
     await postJson("/api/magi/push/subscribe", {
@@ -72,8 +83,11 @@ export async function enableWebPush(): Promise<void> {
 export async function disableWebPush(): Promise<void> {
   const subscription = await getCurrentPushSubscription();
   if (!subscription) return;
-  await postJson("/api/magi/push/unsubscribe", { endpoint: subscription.endpoint });
-  await subscription.unsubscribe();
+  try {
+    await postJson("/api/magi/push/unsubscribe", { endpoint: subscription.endpoint });
+  } finally {
+    await subscription.unsubscribe();
+  }
 }
 
 export async function sendTestWebPush(): Promise<void> {

@@ -1,29 +1,40 @@
-import type { ServerProvider, ServerProviderUsageWindow } from "@t3tools/contracts";
+import type { EnvironmentId, ServerProvider, ServerProviderUsageWindow } from "@t3tools/contracts";
 import { useAtomValue } from "@effect/atom-react";
-import { Link, useNavigate } from "@tanstack/react-router";
-import { ActivityIcon, BookOpenIcon, ChevronDownIcon, ChevronUpIcon, ExternalLinkIcon, XIcon } from "lucide-react";
-import { useEffect, useState } from "react";
+import { environmentIdsKey, refreshUsageLimits } from "@t3tools/client-runtime/state/usage";
+import { Link, useMatches, useNavigate } from "@tanstack/react-router";
+import { primaryEnvironmentIdAtom } from "../state/primaryEnvironment";
+import { resolveThreadRouteRef } from "../threadRoutes";
+import {
+  ActivityIcon,
+  BookOpenIcon,
+  ChevronDownIcon,
+  ChevronUpIcon,
+  ExternalLinkIcon,
+  RefreshCwIcon,
+  XIcon,
+} from "lucide-react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { environmentPresentations } from "../state/presentation";
+import { serverEnvironment } from "../state/server";
 import { environmentThreadShells } from "../state/threads";
+import { useAtomCommand } from "../state/use-atom-command";
 import { AntigravityIcon, ClaudeAI, OpenAI } from "./Icons";
 import { MagiPrimaryMonitor } from "./MagiPrimaryMonitor";
+import {
+  type MagiDriver,
+  collectPresentationProviders,
+  quotaPresentations,
+  detailWindowLabel,
+  providerNeedsLimitsRefresh,
+  providerStatusText,
+  resolveMagiQuotaEntries,
+  selectStripWindows,
+  shortWindowLabel,
+} from "./MagiQuotaStrip.logic";
 
 const COMPACT_STORAGE_KEY = "magi-quota-compact";
 const SEGMENT_DIGITS = [0x3f, 0x06, 0x5b, 0x4f, 0x66, 0x6d, 0x7d, 0x07, 0x7f, 0x6f] as const;
-
-type MagiProviderSlot = {
-  readonly driver: "codex" | "claudeAgent" | "antigravity";
-  readonly label: string;
-  readonly shortCode: string;
-  readonly accentHex: string;
-};
-
-const MAGI_PROVIDERS: ReadonlyArray<MagiProviderSlot> = [
-  { driver: "codex", label: "Codex", shortCode: "CX", accentHex: "#72bafa" },
-  { driver: "claudeAgent", label: "Claude", shortCode: "CL", accentHex: "#ff936c" },
-  { driver: "antigravity", label: "Antigravity", shortCode: "AG", accentHex: "#bd9cff" },
-];
 
 const TOKYO_RESET_FORMATTER = new Intl.DateTimeFormat("ja-JP", {
   timeZone: "Asia/Tokyo",
@@ -42,10 +53,14 @@ function formatTokyoDate(iso: string | undefined): string {
   return TOKYO_RESET_FORMATTER.format(new Date(ms));
 }
 
-function countdownText(resetsAtIso: string | undefined, nowMs: number): string {
-  if (!resetsAtIso) return "リセット時刻未取得";
+function countdownText(
+  resetsAtIso: string | undefined,
+  nowMs: number,
+  usedPercent?: number,
+): string {
+  if (!resetsAtIso) return usedPercent === 0 ? "未使用" : "リセット時刻未取得";
   const resetMs = Date.parse(resetsAtIso);
-  if (!Number.isFinite(resetMs)) return "リセット時刻未取得";
+  if (!Number.isFinite(resetMs)) return usedPercent === 0 ? "未使用" : "リセット時刻未取得";
   if (resetMs <= nowMs) return "更新待ち";
   const totalMinutes = Math.ceil((resetMs - nowMs) / 60_000);
   if (totalMinutes >= 1440) {
@@ -73,38 +88,11 @@ const WINDOW_DURATION_MS: Record<string, number> = {
   monthly: 30 * 24 * 60 * 60 * 1000,
 };
 
-function shortWindowLabel(window: ServerProviderUsageWindow): string {
-  if (window.kind === "session") return "5Hours";
-  if (window.kind === "weekly") return "Weekly";
-  if (window.kind === "monthly") return "Monthly";
-  if (window.label) return window.label;
-  return window.id;
-}
-
-function selectStripWindows(
-  driver: MagiProviderSlot["driver"],
-  windows: ReadonlyArray<ServerProviderUsageWindow>,
-): ReadonlyArray<ServerProviderUsageWindow> {
-  if (windows.length === 0) return [];
-  const pool =
-    driver === "antigravity"
-      ? (() => {
-          const geminiWindows = windows.filter((w) => /gemini/i.test(w.label ?? "") || /gemini/i.test(w.id));
-          return geminiWindows.length > 0 ? geminiWindows : windows;
-        })()
-      : windows;
-
-  const sessionWin = pool.find((w) => w.kind === "session");
-  const weeklyWin = pool.find((w) => w.kind === "weekly");
-  const picked = [sessionWin, weeklyWin].filter((w): w is ServerProviderUsageWindow => w !== undefined);
-  return picked.length > 0 ? picked : pool.slice(0, 2);
-}
-
 function ProviderLogo({
   driver,
   className = "size-3.5 shrink-0",
 }: {
-  driver: MagiProviderSlot["driver"];
+  driver: MagiDriver;
   className?: string;
 }) {
   if (driver === "codex") return <OpenAI className={className} aria-hidden="true" />;
@@ -254,26 +242,22 @@ function DigitalPercent({
   );
 }
 
-function providerStatusText(provider: ServerProvider | undefined): string {
-  if (!provider) return "未構成";
-  if (!provider.enabled) return "無効";
-  if (provider.status === "ready") return "接続済";
-  if (provider.status === "warning") return provider.message ?? "要確認";
-  if (provider.status === "error") {
-    const msg = provider.message ?? "";
-    if (/sign in|login|auth/i.test(msg)) return "要ログイン";
-    if (/not found|missing|install/i.test(msg)) return "CLI未検出";
-    return "要設定";
-  }
-  return "確認中…";
-}
-
 export function MagiQuotaStrip() {
-  const presentations = useAtomValue(environmentPresentations.presentationsWithProvidersAtom);
+  const allPresentations = useAtomValue(environmentPresentations.presentationsWithProvidersAtom);
+  const primaryId = useAtomValue(primaryEnvironmentIdAtom);
+  const threadHost = useMatches({
+    select: (matches) => resolveThreadRouteRef(matches.at(-1)?.params ?? {})?.environmentId,
+  });
+  const presentations = quotaPresentations(allPresentations, threadHost ?? primaryId);
   const visibleThreads = useAtomValue(environmentThreadShells.visibleThreadShellsAtom);
+  const refreshProviders = useAtomCommand(serverEnvironment.refreshProviders, {
+    reportFailure: false,
+  });
   const navigate = useNavigate();
 
   const [nowMs, setNowMs] = useState(() => Date.now());
+  const [refreshingLimits, setRefreshingLimits] = useState(false);
+  const refreshingLimitsRef = useRef(false);
   const [compact, setCompact] = useState(() => {
     // Expanded, the cards take about half of a phone screen, so narrow screens start folded.
     const narrow = window.matchMedia("(max-width: 639px)").matches;
@@ -354,15 +338,73 @@ export function MagiQuotaStrip() {
     } catch {}
   };
 
-  const providers: ReadonlyArray<ServerProvider> =
-    [...presentations.values()].find((p) => p.serverConfig !== null)?.serverConfig?.providers ?? [];
+  const presentationItems = collectPresentationProviders(presentations);
+  const providers: ReadonlyArray<ServerProvider> = presentationItems.map((item) => item.provider);
+  const quotaEntries = resolveMagiQuotaEntries(presentationItems);
 
-  const byDriver = new Map<string, ServerProvider>();
-  for (const p of providers) {
-    if (!byDriver.has(p.driver)) {
-      byDriver.set(p.driver, p);
+  const connectedEnvironmentIds: ReadonlyArray<EnvironmentId> = [...presentations.entries()]
+    .filter(
+      ([, presentation]) =>
+        presentation.connection.phase === "connected" && presentation.serverConfig !== null,
+    )
+    .map(([environmentId]) => environmentId);
+
+  const environmentsNeedingLimitsKey = environmentIdsKey(
+    [...presentations.entries()]
+      .filter(
+        ([, presentation]) =>
+          presentation.connection.phase === "connected" &&
+          presentation.serverConfig !== null &&
+          presentation.serverConfig.providers.some(providerNeedsLimitsRefresh),
+      )
+      .map(([environmentId]) => environmentId),
+  );
+
+  const runLimitsRefresh = (automatic: boolean) => {
+    const targetIds = connectedEnvironmentIds;
+    if (targetIds.length === 0) return;
+    if (!automatic) {
+      if (refreshingLimitsRef.current) return;
+      refreshingLimitsRef.current = true;
+      setRefreshingLimits(true);
     }
-  }
+    void Promise.all(
+      targetIds.map((environmentId) =>
+        refreshUsageLimits(
+          environmentId,
+          () => refreshProviders({ environmentId, input: { limitsOnly: true } }),
+          automatic,
+        ),
+      ),
+    ).finally(() => {
+      setNowMs(Date.now());
+      if (!automatic) {
+        refreshingLimitsRef.current = false;
+        setRefreshingLimits(false);
+      }
+    });
+  };
+
+  const autoRefreshLimits = useEffectEvent(() => {
+    runLimitsRefresh(true);
+  });
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- refreshes missing or failed provider usage limits once per cooldown window
+  useEffect(() => {
+    if (environmentsNeedingLimitsKey) {
+      autoRefreshLimits();
+    }
+  }, [environmentsNeedingLimitsKey]);
+
+  const expandedGridColsClass =
+    quotaEntries.length <= 3
+      ? "sm:grid-cols-3"
+      : quotaEntries.length === 4
+        ? "sm:grid-cols-2 xl:grid-cols-4"
+        : "sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4";
+
+  const detailGridColsClass =
+    quotaEntries.length <= 3 ? "sm:grid-cols-3" : "sm:grid-cols-2 lg:grid-cols-3";
 
   const jumpToThread = (thread: (typeof visibleThreads)[number]) => {
     setMonitorOpen(false);
@@ -382,26 +424,28 @@ export function MagiQuotaStrip() {
         <div className="flex min-h-[var(--workspace-topbar-height)] flex-nowrap items-center justify-between gap-x-1.5 py-1 pr-28 pl-11 sm:flex-wrap sm:gap-x-3 sm:gap-y-1.5 sm:px-4 sm:py-1.5 sm:pr-40 sm:group-data-[sidebar-state=collapsed]/sidebar-wrapper:pl-12">
           {compact ? (
             <div className="flex min-w-0 flex-nowrap items-center gap-x-2 overflow-hidden sm:flex-wrap sm:gap-x-4 sm:gap-y-1">
-              {MAGI_PROVIDERS.map((slot) => {
-                const provider = byDriver.get(slot.driver);
+              {quotaEntries.map((entry) => {
+                const { provider, slot } = entry;
                 const windows = provider?.usageLimits?.windows ?? [];
                 const visibleWindows = selectStripWindows(slot.driver, windows);
+                const statusText = providerStatusText(provider, { refreshing: refreshingLimits });
+                const unavailableMessage = provider?.usageLimits?.unavailable?.message;
                 return (
                   <div
-                    key={slot.driver}
+                    key={entry.key}
                     className="inline-flex shrink-0 items-center gap-1 text-xs sm:gap-2"
                   >
                     <Link
                       to="/settings/providers"
                       className="inline-flex h-5 items-center gap-1 rounded-[3px] border bg-background px-1 font-mono text-[9.5px] font-bold sm:px-1.5"
                       style={{
-                        borderColor: slot.accentHex,
-                        color: slot.accentHex,
+                        borderColor: entry.accentHex,
+                        color: entry.accentHex,
                       }}
-                      title={`${slot.label} の設定を開く`}
+                      title={`${entry.label} の設定を開く`}
                     >
                       <ProviderLogo driver={slot.driver} className="hidden size-3 shrink-0 sm:inline-block" />
-                      <span>{slot.shortCode}</span>
+                      <span>{entry.shortCode}</span>
                     </Link>
                     {visibleWindows.length > 0 ? (
                       <div className="inline-flex items-center gap-2">
@@ -418,11 +462,11 @@ export function MagiQuotaStrip() {
                                   ? "inline-flex items-baseline gap-1"
                                   : "hidden items-baseline gap-1 sm:inline-flex"
                               }
-                              title={`${shortWindowLabel(win)} / リセット ${formatTokyoDate(win.resetsAt)}`}
+                              title={`${entry.label} · ${shortWindowLabel(win)} / リセット ${formatTokyoDate(win.resetsAt)}`}
                             >
                               <DigitalPercent remaining={remaining} compact />
                               <span className="hidden text-[10px] text-muted-foreground sm:inline">
-                                {countdownText(win.resetsAt, nowMs).replace(/^あと\s*/, "")}
+                                {countdownText(win.resetsAt, nowMs, win.usedPercent).replace(/^あと\s*/, "")}
                               </span>
                             </span>
                           );
@@ -431,9 +475,10 @@ export function MagiQuotaStrip() {
                     ) : (
                       <Link
                         to="/settings/providers"
+                        title={unavailableMessage ?? `${entry.label}: ${statusText}`}
                         className="hidden text-[11px] text-muted-foreground hover:text-foreground sm:inline"
                       >
-                        {providerStatusText(provider)}
+                        {statusText}
                       </Link>
                     )}
                   </div>
@@ -447,6 +492,16 @@ export function MagiQuotaStrip() {
             </div>
           )}
           <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => runLimitsRefresh(false)}
+              disabled={refreshingLimits || connectedEnvironmentIds.length === 0}
+              aria-label="使用量を更新"
+              title="使用量を更新"
+              className="inline-flex items-center gap-1 rounded-[3px] border border-border bg-secondary px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground hover:border-primary/60 hover:text-foreground disabled:opacity-50"
+            >
+              <RefreshCwIcon className={`size-3 ${refreshingLimits ? "animate-spin" : ""}`} />
+            </button>
             <button
               type="button"
               onClick={() => setMonitorOpen(true)}
@@ -515,98 +570,107 @@ export function MagiQuotaStrip() {
                 詳細を開く ↗
               </button>
             </div>
-            <div className="grid grid-cols-1 gap-2 px-4 pb-2.5 sm:grid-cols-3">
-            {MAGI_PROVIDERS.map((slot) => {
-              const provider = byDriver.get(slot.driver);
-              const windows = provider?.usageLimits?.windows ?? [];
-              const visibleWindows = selectStripWindows(slot.driver, windows);
+            <div className={`grid grid-cols-1 gap-2 px-4 pb-2.5 ${expandedGridColsClass}`}>
+              {quotaEntries.map((entry) => {
+                const { provider, slot } = entry;
+                const windows = provider?.usageLimits?.windows ?? [];
+                const visibleWindows = selectStripWindows(slot.driver, windows);
+                const statusText = providerStatusText(provider, { refreshing: refreshingLimits });
+                const unavailableMessage = provider?.usageLimits?.unavailable?.message;
 
-              return (
-                <article
-                  key={slot.driver}
-                  className="relative min-w-0 border border-border bg-background/90 px-3 py-2"
-                >
-                  {/* Corner brackets (MAGI-UI-Preview style) */}
-                  <span
-                    aria-hidden="true"
-                    className="pointer-events-none absolute -top-px -left-px size-2 border-t border-l"
-                    style={{ borderColor: slot.accentHex }}
-                  />
-                  <span
-                    aria-hidden="true"
-                    className="pointer-events-none absolute -right-px -bottom-px size-2 border-r border-b"
-                    style={{ borderColor: slot.accentHex }}
-                  />
-                  <div className="mb-1.5 flex items-center justify-between gap-2">
-                    <h3
-                      className="inline-flex items-center gap-1.5 border-l-[3px] pl-2 font-serif text-xs font-bold tracking-[0.08em] uppercase"
-                      style={{ borderColor: slot.accentHex, color: slot.accentHex }}
-                    >
-                      <ProviderLogo driver={slot.driver} className="size-3.5 shrink-0" />
-                      <span>{slot.label}</span>
-                    </h3>
-                    <Link
-                      to="/settings/providers"
-                      className="truncate text-[10.5px] text-muted-foreground hover:text-foreground"
-                    >
-                      {providerStatusText(provider)}
-                    </Link>
-                  </div>
-                  {visibleWindows.length > 0 ? (
-                    <div className="grid grid-cols-2 gap-1.5">
-                      {visibleWindows.map((win) => {
-                        const isExpired = Boolean(win.resetsAt && Date.parse(win.resetsAt) <= nowMs);
-                        const remaining = isExpired
-                          ? null
-                          : Math.max(0, Math.min(100, Math.round(100 - win.usedPercent)));
-                        const forecast = estimateDepletion(win, nowMs);
-                        const captionColor =
-                          forecast.badgeTone === "risk"
-                            ? "text-destructive-foreground"
-                            : forecast.badgeTone === "warn"
-                              ? "text-warning-foreground"
-                              : forecast.badgeTone === "safe"
-                                ? "text-emerald-700 dark:text-emerald-300"
-                                : "text-muted-foreground";
-                        return (
-                          <div
-                            key={win.id}
-                            className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] border border-border/80 bg-card/80"
-                            title={`リセット: ${formatTokyoDate(win.resetsAt)}`}
-                          >
-                            <div className="min-w-0 px-2 py-1.5">
-                              <div className="truncate text-[10px] font-bold text-muted-foreground">
-                                {shortWindowLabel(win)}
+                return (
+                  <article
+                    key={entry.key}
+                    className="relative min-w-0 border border-border bg-background/90 px-3 py-2"
+                  >
+                    {/* Corner brackets (MAGI-UI-Preview style) */}
+                    <span
+                      aria-hidden="true"
+                      className="pointer-events-none absolute -top-px -left-px size-2 border-t border-l"
+                      style={{ borderColor: entry.accentHex }}
+                    />
+                    <span
+                      aria-hidden="true"
+                      className="pointer-events-none absolute -right-px -bottom-px size-2 border-r border-b"
+                      style={{ borderColor: entry.accentHex }}
+                    />
+                    <div className="mb-1.5 flex items-center justify-between gap-2">
+                      <h3
+                        className="inline-flex min-w-0 items-center gap-1.5 border-l-[3px] pl-2 font-serif text-xs font-bold tracking-[0.08em] uppercase"
+                        style={{ borderColor: entry.accentHex, color: entry.accentHex }}
+                        title={entry.label}
+                      >
+                        <ProviderLogo driver={slot.driver} className="size-3.5 shrink-0" />
+                        <span className="truncate">{entry.label}</span>
+                      </h3>
+                      <Link
+                        to="/settings/providers"
+                        className="shrink-0 truncate text-[10.5px] text-muted-foreground hover:text-foreground"
+                        title={unavailableMessage}
+                      >
+                        {statusText}
+                      </Link>
+                    </div>
+                    {visibleWindows.length > 0 ? (
+                      <div className="grid grid-cols-2 gap-1.5">
+                        {visibleWindows.map((win) => {
+                          const isExpired = Boolean(win.resetsAt && Date.parse(win.resetsAt) <= nowMs);
+                          const remaining = isExpired
+                            ? null
+                            : Math.max(0, Math.min(100, Math.round(100 - win.usedPercent)));
+                          const forecast = estimateDepletion(win, nowMs);
+                          const captionColor =
+                            forecast.badgeTone === "risk"
+                              ? "text-destructive-foreground"
+                              : forecast.badgeTone === "warn"
+                                ? "text-warning-foreground"
+                                : forecast.badgeTone === "safe"
+                                  ? "text-emerald-700 dark:text-emerald-300"
+                                  : "text-muted-foreground";
+                          return (
+                            <div
+                              key={win.id}
+                              className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] border border-border/80 bg-card/80"
+                              title={`リセット: ${formatTokyoDate(win.resetsAt)}`}
+                            >
+                              <div className="min-w-0 px-2 py-1.5">
+                                <div className="truncate text-[10px] font-bold text-muted-foreground">
+                                  {shortWindowLabel(win)}
+                                </div>
+                                <div className="mt-1">
+                                  <DigitalPercent remaining={remaining} compact={false} />
+                                </div>
                               </div>
-                              <div className="mt-1">
-                                <DigitalPercent remaining={remaining} compact={false} />
+                              <div className="flex min-w-0 flex-col justify-center gap-1 border-l border-border/70 px-2 py-1.5">
+                                <div>
+                                  <span
+                                    className={`inline-block rounded-[2px] border px-1.5 py-0.5 text-[9.5px] leading-none font-bold ${badgeClasses(forecast.badgeTone)}`}
+                                  >
+                                    {forecast.badgeLabel}
+                                  </span>
+                                </div>
+                                <div className={`truncate text-[10px] font-bold ${captionColor}`}>
+                                  {forecast.caption}
+                                </div>
                               </div>
                             </div>
-                            <div className="flex min-w-0 flex-col justify-center gap-1 border-l border-border/70 px-2 py-1.5">
-                              <div>
-                                <span
-                                  className={`inline-block rounded-[2px] border px-1.5 py-0.5 text-[9.5px] leading-none font-bold ${badgeClasses(forecast.badgeTone)}`}
-                                >
-                                  {forecast.badgeLabel}
-                                </span>
-                              </div>
-                              <div className={`truncate text-[10px] font-bold ${captionColor}`}>
-                                {forecast.caption}
-                              </div>
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  ) : (
-                    <div className="py-1 text-[11px] text-muted-foreground">
-                      利用枠未取得（{providerStatusText(provider)}）
-                    </div>
-                  )}
-                </article>
-              );
-            })}
-          </div>
+                          );
+                        })}
+                      </div>
+                    ) : (
+                      <div
+                        className="truncate py-1 text-[11px] text-muted-foreground"
+                        title={unavailableMessage}
+                      >
+                        {unavailableMessage
+                          ? `${statusText}（${unavailableMessage}）`
+                          : `利用枠未取得（${statusText}）`}
+                      </div>
+                    )}
+                  </article>
+                );
+              })}
+            </div>
           </>
         ) : null}
       </div>
@@ -663,6 +727,15 @@ export function MagiQuotaStrip() {
                 </p>
               </div>
               <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => runLimitsRefresh(false)}
+                  disabled={refreshingLimits || connectedEnvironmentIds.length === 0}
+                  className="inline-flex items-center gap-1 rounded-[3px] border border-border bg-secondary px-2.5 py-1 text-xs text-muted-foreground hover:border-primary hover:text-foreground disabled:opacity-50"
+                >
+                  <RefreshCwIcon className={`size-3 ${refreshingLimits ? "animate-spin" : ""}`} />
+                  更新
+                </button>
                 <Link
                   to="/usage"
                   onClick={() => setUsageDetailOpen(false)}
@@ -681,28 +754,33 @@ export function MagiQuotaStrip() {
                 </button>
               </div>
             </header>
-            <div className="grid grid-cols-1 gap-3 overflow-y-auto p-4 sm:grid-cols-3">
-              {MAGI_PROVIDERS.map((slot) => {
-                const provider = byDriver.get(slot.driver);
+            <div className={`grid grid-cols-1 gap-3 overflow-y-auto p-4 ${detailGridColsClass}`}>
+              {quotaEntries.map((entry) => {
+                const { provider } = entry;
                 const windows = provider?.usageLimits?.windows ?? [];
+                const statusText = providerStatusText(provider, { refreshing: refreshingLimits });
+                const unavailableMessage = provider?.usageLimits?.unavailable?.message;
                 return (
                   <article
-                    key={slot.driver}
+                    key={entry.key}
                     className="border border-border bg-background p-3"
                   >
-                    <div className="mb-2 flex items-center justify-between">
+                    <div className="mb-2 flex items-center justify-between gap-2">
                       <h3
-                        className="border-l-[3px] pl-2 font-serif text-sm font-bold uppercase"
-                        style={{ borderColor: slot.accentHex, color: slot.accentHex }}
+                        className="truncate border-l-[3px] pl-2 font-serif text-sm font-bold uppercase"
+                        style={{ borderColor: entry.accentHex, color: entry.accentHex }}
+                        title={entry.label}
                       >
-                        {slot.label}
+                        {entry.label}
                       </h3>
-                      <span className="text-[11px] text-muted-foreground">
-                        {providerStatusText(provider)}
+                      <span className="shrink-0 text-[11px] text-muted-foreground">
+                        {statusText}
                       </span>
                     </div>
                     {windows.length === 0 ? (
-                      <p className="text-xs text-muted-foreground">利用枠未取得</p>
+                      <p className="text-xs text-muted-foreground">
+                        {unavailableMessage ? `${statusText}（${unavailableMessage}）` : "利用枠未取得"}
+                      </p>
                     ) : (
                       <div className="grid gap-2">
                         {windows.map((win) => {
@@ -720,7 +798,7 @@ export function MagiQuotaStrip() {
                             >
                               <div className="flex items-center justify-between gap-2">
                                 <span className="text-[11px] font-bold text-muted-foreground">
-                                  {shortWindowLabel(win)}
+                                  {detailWindowLabel(win, windows)}
                                 </span>
                                 <span
                                   className={`rounded-[2px] border px-1.5 py-0.5 text-[10px] leading-none font-bold ${badgeClasses(forecast.badgeTone)}`}
@@ -732,7 +810,7 @@ export function MagiQuotaStrip() {
                                 <DigitalPercent remaining={remaining} compact={false} />
                               </div>
                               <div className="text-[11px] text-foreground">
-                                {countdownText(win.resetsAt, nowMs)}
+                                {countdownText(win.resetsAt, nowMs, win.usedPercent)}
                               </div>
                               <div className="mt-0.5 font-mono text-[10.5px] text-muted-foreground">
                                 リセット {formatTokyoDate(win.resetsAt)}

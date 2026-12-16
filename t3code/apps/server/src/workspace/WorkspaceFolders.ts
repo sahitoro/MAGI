@@ -78,7 +78,7 @@ export class WorkspaceFolders extends Context.Service<
   }
 >()("t3/workspace/WorkspaceFolders") {}
 
-const DETECTION_CONCURRENCY = 8;
+const DETECTION_CONCURRENCY = 2;
 // What `ProjectTrackedFolder.name` allows.
 const FOLDER_NAME_MAX = 128;
 const boundedName = (name: string) => {
@@ -351,7 +351,10 @@ export const discoverFolders = Effect.fn("WorkspaceFolders.discover")(function* 
   // Everything the scan could find would be dropped, so skip the walk.
   if (ignored.some((entry) => isWithinRoot(path, root, entry))) return [];
   // Uncapped: the folders outside the project are dropped below, and must not use up the room.
-  const scan = yield* scanFolders({ workspaceRoot }, Number.POSITIVE_INFINITY).pipe(Effect.option);
+  const scan = yield* scanFolders({ workspaceRoot }, Number.POSITIVE_INFINITY).pipe(
+    Effect.timeoutOption("3 seconds"),
+    Effect.orElseSucceed(() => Option.none()),
+  );
   if (Option.isNone(scan)) return [];
   const realRoot = yield* realPath(root);
   const inside = yield* Effect.filter(

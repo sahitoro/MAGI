@@ -2,7 +2,6 @@ import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import {
   AuthFilesystemWriteScope,
-  AuthOrchestrationOperateScope,
   type EnvironmentId,
 } from "@t3tools/contracts";
 import { useGT } from "gt-react";
@@ -35,21 +34,17 @@ async function fileToBase64(file: File): Promise<string> {
 /** Folder/file management on the server host. Null without write access. */
 export function useFileManage(environmentId: EnvironmentId | null, cwd: string) {
   const gt = useGT();
-  // New files go through writeFile, which needs the write grant on top of operate.
-  const canWriteFiles = useEnvironmentScope(environmentId, AuthFilesystemWriteScope);
-  const canOperate = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
-  const canWrite = canWriteFiles && canOperate;
+  const canWrite = useEnvironmentScope(environmentId, AuthFilesystemWriteScope);
   const manageEntry = useAtomCommand(projectEnvironment.manageEntry, { reportFailure: false });
-  const writeFile = useAtomCommand(projectEnvironment.writeFile, { reportFailure: false });
   if (!canWrite || environmentId === null) return null;
 
   return async (action: FileManageAction): Promise<boolean> => {
     try {
       const result =
         action.kind === "new-file"
-          ? await writeFile({
+          ? await manageEntry({
               environmentId,
-              input: { cwd, relativePath: action.path, contents: "" },
+              input: { cwd, relativePath: action.path, action: "upload", contentsBase64: "" },
             })
           : action.kind === "upload"
             ? action.file.size > MAX_UPLOAD_BYTES

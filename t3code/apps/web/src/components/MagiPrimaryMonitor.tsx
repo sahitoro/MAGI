@@ -2,6 +2,7 @@ import type { ServerProvider } from "@t3tools/contracts";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import { XIcon } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
+import { type MagiDriver, pooledDriverRemainingPercents, selectStripWindows } from "./MagiQuotaStrip.logic";
 import "./magiPrimaryMonitor.css";
 
 interface WireData {
@@ -115,22 +116,22 @@ function parseMs(value: string | null | undefined): number | null {
   return Number.isFinite(ms) ? ms : null;
 }
 
-function remainingPercents(
-  provider: ServerProvider | undefined,
+function singleInstanceRemaining(
+  provider: ServerProvider,
   nowMs: number,
 ): readonly [number | null, number | null] {
-  const windows = provider?.usageLimits?.windows ?? [];
-  const pool =
-    provider?.driver === "antigravity"
-      ? (() => {
-          const geminiWindows = windows.filter(
-            (w) => /gemini/i.test(w.label ?? "") || /gemini/i.test(w.id),
-          );
-          return geminiWindows.length > 0 ? geminiWindows : windows;
-        })()
-      : windows;
-  const primary = pool.find((w) => w.kind === "session") ?? pool[0];
-  const secondary = pool.find((w) => w.kind === "weekly") ?? pool[1];
+  const driver: MagiDriver =
+    provider.driver === "codex"
+      ? "codex"
+      : provider.driver === "claudeAgent"
+        ? "claudeAgent"
+        : "antigravity";
+  const windows = provider.usageLimits?.windows ?? [];
+  const picked = selectStripWindows(driver, windows);
+  const primary =
+    picked.find((w) => w.kind === "session") ?? picked.find((w) => w.kind !== "weekly");
+  const candidate = picked.find((w) => w.kind === "weekly") ?? picked[1];
+  const secondary = candidate === primary ? undefined : candidate;
   const calc = (win: typeof primary): number | null => {
     if (!win) return null;
     if (win.resetsAt && Date.parse(win.resetsAt) <= nowMs) return null;
@@ -170,12 +171,23 @@ export function MagiPrimaryMonitor({
   }, []);
 
   const byDriver = useMemo(() => {
-    const map = new Map<string, ServerProvider>();
+    const map = new Map<string, ServerProvider[]>();
     for (const p of providers) {
-      if (!map.has(p.driver)) map.set(p.driver, p);
+      const list = map.get(p.driver);
+      if (list) list.push(p);
+      else map.set(p.driver, [p]);
     }
     return map;
   }, [providers]);
+
+  const multiInstanceDrivers = useMemo(
+    () =>
+      PROVIDER_CARDS.flatMap((card) => {
+        const enabled = (byDriver.get(card.driver) ?? []).filter((p) => p.enabled);
+        return enabled.length > 1 ? [{ card, instances: enabled }] : [];
+      }),
+    [byDriver],
+  );
 
   const buckets = useMemo(() => {
     const queued: EnvironmentThreadShell[] = [];
@@ -206,8 +218,8 @@ export function MagiPrimaryMonitor({
   }, [threads, nowMs]);
 
   const totalCli = PROVIDER_CARDS.length;
-  const connectedCli = PROVIDER_CARDS.filter(
-    (card) => byDriver.get(card.driver)?.status === "ready",
+  const connectedCli = PROVIDER_CARDS.filter((card) =>
+    (byDriver.get(card.driver) ?? []).some((p) => p.enabled && p.status === "ready"),
   ).length;
 
   const banner =
@@ -420,22 +432,30 @@ export function MagiPrimaryMonitor({
 
           <g>
             {PROVIDER_CARDS.map((card) => {
-              const pInfo = byDriver.get(card.driver);
-              const isOnline = pInfo?.enabled && pInfo.status === "ready";
-              const isPending = !pInfo || pInfo.status === "warning";
+              const allForDriver = byDriver.get(card.driver) ?? [];
+              const enabledForDriver = allForDriver.filter((p) => p.enabled);
+              const activeForDriver = enabledForDriver.length > 0 ? enabledForDriver : allForDriver;
+              const readyCount = enabledForDriver.filter((p) => p.status === "ready").length;
+              const isOnline = readyCount > 0;
+              const isDisabled = allForDriver.length > 0 && enabledForDriver.length === 0;
+              const isPending =
+                !isOnline &&
+                !isDisabled &&
+                (activeForDriver.length === 0 || activeForDriver.some((p) => p.status === "warning"));
+              const countSuffix = enabledForDriver.length > 1 ? ` ×${enabledForDriver.length}` : "";
               const statusText = isOnline
-                ? "● CONNECTED"
-                : !pInfo?.enabled
+                ? `● CONNECTED${countSuffix}`
+                : isDisabled
                   ? "○ DISABLED"
                   : isPending
-                    ? "◌ CHECKING"
-                    : "○ DISCONNECTED";
+                    ? `◌ CHECKING${countSuffix}`
+                    : `○ DISCONNECTED${countSuffix}`;
               const statusCls = isOnline
                 ? "pm-mono status"
                 : isPending
                   ? "pm-mono status pending"
                   : "pm-mono status offline";
-              const [rem5h, remWk] = remainingPercents(pInfo, nowMs);
+              const [rem5h, remWk] = pooledDriverRemainingPercents(providers, card.driver, nowMs);
               const rows = [
                 { label: "5H  REMAIN", value: rem5h, y: 85 },
                 { label: "WEEK REMAIN", value: remWk, y: 124 },
@@ -504,6 +524,39 @@ export function MagiPrimaryMonitor({
           </g>
         </svg>
       </div>
+
+      {multiInstanceDrivers.length > 0 ? (
+        <div className="mt-3 grid gap-2 border border-[#713026] bg-[#120b09] p-3">
+          {multiInstanceDrivers.map(({ card, instances }) => (
+            <div key={card.driver} className="grid gap-1.5">
+              <div className="font-mono text-[11px] font-bold tracking-[0.08em] text-[#f0b16c] uppercase">
+                {card.name} INSTANCES ({instances.length})
+              </div>
+              <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2 lg:grid-cols-3">
+                {instances.map((instance) => {
+                  const [rem5h, remWk] = singleInstanceRemaining(instance, nowMs);
+                  return (
+                    <button
+                      key={instance.instanceId}
+                      type="button"
+                      onClick={onOpenUsage}
+                      className="flex items-center justify-between gap-2 border border-[#713026]/80 bg-[#1a100d] px-2.5 py-1.5 text-left text-xs hover:border-[#f0b16c]"
+                    >
+                      <span className="min-w-0 truncate font-semibold text-[#f4e7d7]">
+                        {instance.displayName?.trim() || instance.instanceId}
+                      </span>
+                      <span className="shrink-0 font-mono text-[11px] text-[#c4aa96]">
+                        5H:{rem5h !== null ? `${rem5h}%` : "—"} / WK:
+                        {remWk !== null ? `${remWk}%` : "—"}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          ))}
+        </div>
+      ) : null}
 
       {selectedFilter ? (
         <div className="mt-3 border border-[#713026] bg-[#120b09] p-3">
