@@ -40,6 +40,34 @@ const ENV_LOCAL = EnvironmentId.make("env-local");
 const ENV_REMOTE = EnvironmentId.make("env-remote");
 
 describe("MagiQuotaStrip.logic", () => {
+  it("keeps weekly-only usage out of the session average", () => {
+    const provider = makeProvider({
+      instanceId: "agy_1",
+      driver: "antigravity",
+      usageLimits: {
+        checkedAt: "2026-12-13T13:50:00.000Z",
+        windows: [{ id: "weekly", kind: "weekly", label: "Weekly", usedPercent: 20 }],
+      },
+    });
+    expect(pooledDriverRemainingPercents([provider], "antigravity", Date.now())).toEqual([null, 80]);
+  });
+
+  it("keeps exhausted agy_2 on AG2 after reordering or hiding the first account", () => {
+    const first = makeProvider({ instanceId: "antigravity", driver: "antigravity" });
+    const second = makeProvider({
+      instanceId: "agy_2", driver: "antigravity",
+      usageLimits: { checkedAt: first.checkedAt, windows: [
+        { id: "gemini", kind: "session", label: "Gemini", usedPercent: 100 },
+      ] },
+    });
+    for (const providers of [[second, first], [first, second], [second]]) {
+      const cards = resolveMagiQuotaEntries(providers.map(provider => ({
+        environmentId: ENV_LOCAL, environmentLabel: "Local", provider,
+      })));
+      expect(cards.find(card => card.shortCode === "AG2")?.provider).toBe(second);
+    }
+  });
+
   it("switches quota and refresh scope without doubling Codex, Claude or AG", () => {
     const providers = ["codex", "claudeAgent", "antigravity", "antigravity"].map(
       (driver, i) => makeProvider({ driver, instanceId: i === 3 ? "agy_2" : driver }),
@@ -174,7 +202,7 @@ describe("MagiQuotaStrip.logic", () => {
     expect(agEntries).toHaveLength(1);
     expect(agEntries[0]).toMatchObject({
       label: "Antigravity_2",
-      shortCode: "AG",
+      shortCode: "AG2",
       provider: enabled,
     });
   });

@@ -128,8 +128,10 @@ function singleInstanceRemaining(
         : "antigravity";
   const windows = provider.usageLimits?.windows ?? [];
   const picked = selectStripWindows(driver, windows);
-  const primary = picked.find((w) => w.kind === "session") ?? picked[0];
-  const secondary = picked.find((w) => w.kind === "weekly") ?? picked[1];
+  const primary =
+    picked.find((w) => w.kind === "session") ?? picked.find((w) => w.kind !== "weekly");
+  const candidate = picked.find((w) => w.kind === "weekly") ?? picked[1];
+  const secondary = candidate === primary ? undefined : candidate;
   const calc = (win: typeof primary): number | null => {
     if (!win) return null;
     if (win.resetsAt && Date.parse(win.resetsAt) <= nowMs) return null;

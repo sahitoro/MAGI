@@ -1,6 +1,9 @@
 // @effect-diagnostics nodeBuiltinImport:off
+import { randomUUID } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import * as DateTime from "effect/DateTime";
+import * as Schema from "effect/Schema";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -39,7 +42,7 @@ interface VapidKeysFile {
   readonly privateKey: string;
 }
 
-const VAPID_SUBJECT = "mailto:magi@localhost";
+const VAPID_SUBJECT = process.env.MAGI_VAPID_SUBJECT || "mailto:magi@example.com";
 const PUSH_TTL_SECONDS = 60 * 60;
 
 function writeJsonAtomic(filePath: string, value: unknown, mode?: number): void {
@@ -47,7 +50,7 @@ function writeJsonAtomic(filePath: string, value: unknown, mode?: number): void 
   if (!existsSync(dir)) {
     mkdirSync(dir, { recursive: true });
   }
-  const tmpPath = `${filePath}.${process.pid}.${Date.now()}.tmp`;
+  const tmpPath = `${filePath}.${randomUUID()}.tmp`;
   writeFileSync(tmpPath, JSON.stringify(value, null, 2), "utf8");
   if (mode !== undefined) {
     try {
@@ -114,11 +117,9 @@ export class WebPushService extends Context.Service<
       readonly expirationTime?: number | null;
       readonly keys: { readonly p256dh: string; readonly auth: string };
       readonly userAgent?: string;
-    }) => Effect.Effect<void>;
+    }) => Effect.Effect<boolean>;
     readonly unsubscribe: (endpoint: string) => Effect.Effect<boolean>;
-    readonly sendNotificationToAll: (
-      payload: WebPushPayload,
-    ) => Effect.Effect<WebPushSendSummary>;
+    readonly sendNotificationToAll: (payload: WebPushPayload) => Effect.Effect<WebPushSendSummary>;
   }
 >()("t3/push/WebPushService") {}
 
@@ -137,10 +138,11 @@ const make = Effect.gen(function* () {
     writeJsonAtomic(subscriptionsPath, Array.from(subscriptions.values()), 0o600);
   };
 
-  const subscribe: WebPushService["Service"]["subscribe"] = (input) =>
-    Effect.sync(() => {
-      const now = new Date().toISOString();
+  const subscribe: WebPushService["Service"]["subscribe"] = Effect.fn("WebPushService.subscribe")(
+    function* (input) {
+      const now = DateTime.formatIso(yield* DateTime.now);
       const existing = subscriptions.get(input.endpoint);
+      if (!existing && subscriptions.size >= 64) return false;
       subscriptions.set(input.endpoint, {
         endpoint: input.endpoint,
         expirationTime: input.expirationTime ?? null,
@@ -153,7 +155,9 @@ const make = Effect.gen(function* () {
         updatedAt: now,
       });
       persistSubscriptions();
-    });
+      return true;
+    },
+  );
 
   const unsubscribe: WebPushService["Service"]["unsubscribe"] = (endpoint) =>
     Effect.sync(() => {
@@ -162,23 +166,27 @@ const make = Effect.gen(function* () {
       return existed;
     });
 
-  const sendNotificationToAll: WebPushService["Service"]["sendNotificationToAll"] = (payload) =>
-    Effect.gen(function* () {
-      const entries = Array.from(subscriptions.values());
-      if (entries.length === 0) {
-        return { sent: 0, failed: 0, removed: 0 };
-      }
+  const sendNotificationToAll: WebPushService["Service"]["sendNotificationToAll"] = Effect.fn(
+    "WebPushService.sendNotificationToAll",
+  )(function* (payload) {
+    const entries = Array.from(subscriptions.values());
+    if (entries.length === 0) {
+      return { sent: 0, failed: 0, removed: 0 };
+    }
 
-      const serialized = JSON.stringify(payload);
-      let sent = 0;
-      let failed = 0;
-      let removed = 0;
-      let dirty = false;
+    const serialized = yield* Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown))(
+      payload,
+    ).pipe(Effect.orDie);
+    let sent = 0;
+    let failed = 0;
+    let removed = 0;
+    let dirty = false;
 
-      yield* Effect.forEach(
-        entries,
-        (sub) =>
-          Effect.tryPromise(() =>
+    yield* Effect.forEach(
+      entries,
+      (sub) =>
+        Effect.tryPromise({
+          try: () =>
             webpush.sendNotification(
               {
                 endpoint: sub.endpoint,
@@ -188,50 +196,53 @@ const make = Effect.gen(function* () {
               serialized,
               { TTL: PUSH_TTL_SECONDS },
             ),
-          ).pipe(
-            Effect.tap(() =>
-              Effect.sync(() => {
-                sent += 1;
-              }),
-            ),
-            Effect.catch((error) =>
-              Effect.gen(function* () {
-                const statusCode =
-                  typeof error === "object" &&
-                  error !== null &&
-                  "statusCode" in error &&
-                  typeof (error as { statusCode?: unknown }).statusCode === "number"
-                    ? (error as { statusCode: number }).statusCode
-                    : undefined;
-                if (statusCode === 404 || statusCode === 410) {
-                  if (subscriptions.delete(sub.endpoint)) {
-                    dirty = true;
-                    removed += 1;
-                  }
-                  return;
-                }
-                failed += 1;
-                yield* Effect.logWarning("Failed to send Web Push notification", {
-                  endpoint: sub.endpoint,
-                  statusCode,
-                  error,
-                });
-              }),
-            ),
+          catch: (cause) => ({ _tag: "WebPushSendError" as const, cause }),
+        }).pipe(
+          Effect.tap(() =>
+            Effect.sync(() => {
+              sent += 1;
+            }),
           ),
-        { concurrency: 8 },
-      );
+          Effect.catch(({ cause: error }) =>
+            Effect.gen(function* () {
+              const statusCode =
+                typeof error === "object" &&
+                error !== null &&
+                "statusCode" in error &&
+                typeof (error as { statusCode?: unknown }).statusCode === "number"
+                  ? (error as { statusCode: number }).statusCode
+                  : undefined;
+              if (statusCode === 404 || statusCode === 410) {
+                if (subscriptions.delete(sub.endpoint)) {
+                  dirty = true;
+                  removed += 1;
+                }
+                return;
+              }
+              failed += 1;
+              yield* Effect.logWarning("Failed to send Web Push notification", {
+                endpoint: sub.endpoint,
+                statusCode,
+                error,
+              });
+            }),
+          ),
+        ),
+      { concurrency: 8 },
+    );
 
-      if (dirty) {
-        persistSubscriptions();
-      }
-      return { sent, failed, removed };
-    });
+    if (dirty) {
+      persistSubscriptions();
+    }
+    return { sent, failed, removed };
+  });
 
   return WebPushService.of({
     getPublicKey: Effect.succeed(vapid.publicKey),
     getSubscriptionCount: Effect.sync(() => subscriptions.size),
-    hasEndpoint: (endpoint) => Effect.sync(() => subscriptions.has(endpoint)),
+    hasEndpoint: Effect.fn("WebPushService.hasEndpoint")((endpoint: string) =>
+      Effect.sync(() => subscriptions.has(endpoint)),
+    ),
     subscribe,
     unsubscribe,
     sendNotificationToAll,

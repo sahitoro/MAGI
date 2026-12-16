@@ -1848,7 +1848,7 @@ function codexThreadRuntimeParams(input: {
                 ]),
             ),
           }),
-      ...(!userHasMagiExec && stdioHasMagiExec
+      ...(stdioHasMagiExec && (!userHasMagiExec || !allowMagiBlockingExec)
         ? allowMagiBlockingExec
           ? {
               [`mcp_servers.${CODEX_MAGI_EXEC_SERVER}.enabled_tools`]: CODEX_MAGI_EXEC_TOOLS,
@@ -8429,6 +8429,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
         const resumeNativeThread = Effect.fn("CodexAdapterV2.resumeNativeThread")(function* (
           threadId: string,
           stdioMcpServers: ReadonlyArray<string>,
+          allowBlocking: boolean,
           params: Record<string, unknown>,
         ) {
           const resume = client.raw.request("thread/resume", { threadId, ...params });
@@ -8451,7 +8452,10 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                 return Effect.fail(cause);
               },
             }),
-            Effect.tap(() => Effect.sync(() => pinStdioMcpServers(threadId, stdioMcpServers))),
+            Effect.tap(() => Effect.sync(() => {
+              pinStdioMcpServers(threadId, stdioMcpServers);
+              pinnedMagiBlockingExec.set(threadId, allowBlocking);
+            })),
           );
         });
 
@@ -8518,7 +8522,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
               yield* unsubscribeNativeThread(threadId);
               pinnedStdioMcpServers.delete(threadId);
               pinnedMagiBlockingExec.delete(threadId);
-              yield* resumeNativeThread(threadId, stdioMcpServers ?? [], {
+              yield* resumeNativeThread(threadId, stdioMcpServers ?? [], allowMagiExec, {
                 excludeTurns: true,
                 ...codexThreadRuntimeParams({
                   threadId: turnInput.threadId,
@@ -8528,7 +8532,6 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                   reasoningEffort: codexReasoningEffort(models, turnInput.modelSelection),
                 }),
               }).pipe(withAppServerDeadline("thread/resume"));
-              pinnedMagiBlockingExec.set(threadId, allowMagiExec);
             }
             const turnStartParams = yield* buildCodexTurnStartParams({
               cyberAccess: codexCyberAccess(models, turnInput.modelSelection.model),
@@ -8784,7 +8787,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                 readStdioMcpServers(undefined),
               ]).pipe(
                 Effect.flatMap(([mcpSession, stdioMcpServers]) =>
-                  resumeNativeThread(threadId, stdioMcpServers, {
+                  resumeNativeThread(threadId, stdioMcpServers, allowsMagiBlockingExec(undefined), {
                     excludeTurns: true,
                     ...codexThreadRuntimeParams({
                       threadId: providerThread.appThreadId,
@@ -9024,7 +9027,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
               const appThreadId = threadInput.threadId ?? threadInput.providerThread.appThreadId;
               if (appThreadId != null) appThreadByNativeThread.set(nativeThreadId, appThreadId);
               const stdioMcpServers = yield* readStdioMcpServers(threadInput.runtimePolicy?.cwd);
-              const resume = resumeNativeThread(nativeThreadId, stdioMcpServers, {
+              const resume = resumeNativeThread(nativeThreadId, stdioMcpServers, allowsMagiBlockingExec(threadInput.runtimePolicy), {
                 excludeTurns: true,
                 ...codexThreadRuntimeParams({
                   threadId: appThreadId,
@@ -10211,7 +10214,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
               // Like withLoadedThread, resume with the thread's saved model and cwd, not the session's.
               if (!loaded) {
                 const stdioMcpServers = yield* readStdioMcpServers(undefined);
-                yield* resumeNativeThread(threadId, stdioMcpServers, {
+                yield* resumeNativeThread(threadId, stdioMcpServers, allowsMagiBlockingExec(undefined), {
                   excludeTurns: true,
                   ...codexThreadRuntimeParams({
                     threadId: threadInput.providerThread.appThreadId,

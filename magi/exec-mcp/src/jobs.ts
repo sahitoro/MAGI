@@ -1,3 +1,4 @@
+import { lstatSync, unlinkSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { createServer } from "node:net";
 import {
@@ -48,6 +49,9 @@ export class Jobs {
       this.wake();
     });
     server.on("error", (error) => console.error("MAGI wake channel unavailable", error));
+    if (process.platform !== "win32" && lstatSync(endpoint, { throwIfNoEntry: false })?.isSocket()) {
+      unlinkSync(endpoint);
+    }
     return server.listen(endpoint).unref();
   }
 
@@ -89,7 +93,7 @@ export class Jobs {
     const stop = () => job.controller.abort();
     if (cancel && !job.result) stop();
     return new Promise<Report>((resolve, reject) => {
-      const timer = setTimeout(() => job.notify?.("renew"), this.leaseMs);
+      const timer = setTimeout(() => job.notify?.("renew"), this.leaseMs).unref();
       signal?.addEventListener("abort", stop, { once: true });
       job.notify = (reason) => {
         clearTimeout(timer);

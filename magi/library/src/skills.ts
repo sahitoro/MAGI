@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
   cpSync,
@@ -9,15 +10,17 @@ import {
   readlinkSync,
   realpathSync,
   renameSync,
+  rmSync,
   symlinkSync,
+  unlinkSync,
   writeFileSync,
 } from "node:fs";
-import { join, relative, resolve, sep } from "node:path";
+import { dirname, join, relative, resolve, sep } from "node:path";
 
 import { layout, type SkillTarget } from "./paths.ts";
 
 const SKIPPED = new Set([".git", "node_modules", "__pycache__", ".venv"]);
-const SAFE_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/;
+export const SAFE_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/;
 
 export interface SkillVariant {
   readonly name: string;
@@ -30,9 +33,23 @@ export interface SkillVariant {
 export function readFrontmatter(contents: string): { name?: string; description?: string } {
   const match = /^---\r?\n([\s\S]*?)\r?\n---/.exec(contents);
   if (!match) return {};
+  const body = match[1] ?? "";
   const field = (key: string) => {
-    const line = new RegExp(`^${key}:[ \\t]*(.*)$`, "m").exec(match[1] ?? "");
-    const value = line?.[1]?.trim().replace(/^(["'])(.*)\1$/, "$2");
+    const lineMatch = new RegExp(`^${key}:[ \\t]*(.*)$`, "m").exec(body);
+    if (!lineMatch) return undefined;
+    const raw = (lineMatch[1] ?? "").trim();
+    if (raw === ">" || raw === ">-" || raw === "|" || raw === "|-") {
+      const rest = body.slice(lineMatch.index + lineMatch[0].length).split(/\r?\n/);
+      const collected: string[] = [];
+      for (const line of rest) {
+        if (/^[ \t]+/.test(line)) collected.push(line.trim());
+        else if (line.trim() === "") continue;
+        else break;
+      }
+      const joined = collected.join(" ").trim();
+      return joined || undefined;
+    }
+    const value = raw.replace(/^(["'])(.*)\1$/, "$2");
     return value ? value : undefined;
   };
   return { name: field("name"), description: field("description") };
@@ -41,7 +58,11 @@ export function readFrontmatter(contents: string): { name?: string; description?
 /** Content hash of a skill folder, independent of where it lives. */
 export function hashSkill(dir: string): string {
   const hash = createHash("sha256");
+  const visited = new Set<string>();
   const walk = (current: string) => {
+    const key = realpathSync(current);
+    if (visited.has(key)) return;
+    visited.add(key);
     for (const entry of readdirSync(current, { withFileTypes: true }).sort((a, b) =>
       a.name < b.name ? -1 : a.name > b.name ? 1 : 0,
     )) {
@@ -49,7 +70,11 @@ export function hashSkill(dir: string): string {
       const full = join(current, entry.name);
       const stat = lstatSync(full);
       if (stat.isSymbolicLink()) {
-        const target = realpathSync(full);
+        let target: string;
+        try { target = realpathSync(full); } catch (error) {
+          if ((error as NodeJS.ErrnoException).code === "ELOOP") continue;
+          throw error;
+        }
         if (lstatSync(target).isDirectory()) walk(target);
         else hashFile(full, target);
       } else if (stat.isDirectory()) walk(full);
@@ -67,7 +92,11 @@ export function hashSkill(dir: string): string {
 }
 
 /** Direct children holding a SKILL.md. Dot folders (e.g. Codex's `.system`) are left to the agent. */
-export function scanSkills(sourceDir: string): SkillVariant[] {
+export function scanSkills(
+  sourceDir: string,
+  options: { includeHash?: boolean } = {},
+): SkillVariant[] {
+  const includeHash = options.includeHash ?? true;
   if (!existsSync(sourceDir)) return [];
   const found: SkillVariant[] = [];
   for (const entry of readdirSync(sourceDir)) {
@@ -88,7 +117,7 @@ export function scanSkills(sourceDir: string): SkillVariant[] {
       description: meta.description ?? "",
       dir,
       realDir,
-      hash: hashSkill(realDir),
+      hash: includeHash ? hashSkill(realDir) : "",
     });
   }
   return found;
@@ -189,7 +218,7 @@ export function applyImport(root: string, actions: readonly ImportAction[], now 
   writeFileSync(skillsLock, `${JSON.stringify(lock, null, 2)}\n`);
 }
 
-export type SyncAction =
+export type SyncAction = { sourceDir: string } & (
   | { kind: "link"; target: SkillTarget["id"]; name: string; path: string }
   | { kind: "linked"; target: SkillTarget["id"]; name: string; path: string }
   | {
@@ -199,7 +228,7 @@ export type SyncAction =
       path: string;
       existing: "folder" | "other-link";
       sameContent: boolean;
-    };
+    });
 
 function linkTarget(path: string): string | undefined {
   try {
@@ -223,25 +252,29 @@ export function planSync(
   root: string,
   targets: readonly SkillTarget[],
   sourceDir = layout(root).skills,
+  options: { skipBlockedHash?: boolean } = {},
 ): SyncAction[] {
   const actions: SyncAction[] = [];
-  const library = scanSkills(sourceDir);
+  const library = scanSkills(sourceDir, { includeHash: !options.skipBlockedHash });
   for (const target of targets) {
     for (const skill of library) {
+      if (!SAFE_NAME.test(skill.name)) continue;
       const path = join(target.dir, skill.name);
       const exists = existsSync(path) || linkTarget(path) !== undefined;
       if (!exists) {
-        actions.push({ kind: "link", target: target.id, name: skill.name, path });
+        actions.push({ kind: "link", sourceDir: skill.realDir, target: target.id, name: skill.name, path });
       } else if (sameFolder(path, skill.realDir)) {
-        actions.push({ kind: "linked", target: target.id, name: skill.name, path });
+        actions.push({ kind: "linked", sourceDir: skill.realDir, target: target.id, name: skill.name, path });
       } else {
         let sameContent = false;
-        try {
-          sameContent = hashSkill(realpathSync(path)) === skill.hash;
-        } catch {}
+        if (!options.skipBlockedHash) {
+          try {
+            sameContent = hashSkill(realpathSync(path)) === skill.hash;
+          } catch {}
+        }
         actions.push({
           kind: "blocked",
-          target: target.id,
+          sourceDir: skill.realDir, target: target.id,
           name: skill.name,
           path,
           existing: linkTarget(path) === undefined ? "folder" : "other-link",
@@ -262,7 +295,7 @@ export function applySync(
   actions: readonly SyncAction[],
   options: { replace: boolean; now?: Date; sourceDir?: string },
 ): { linked: string[]; backedUp: string[] } {
-  const { skills, backups } = layout(root);
+  const { backups } = layout(root);
   const stamp = (options.now ?? new Date()).toISOString().replace(/[:.]/g, "-");
   const linked: string[] = [];
   const backedUp: string[] = [];
@@ -272,12 +305,157 @@ export function applySync(
       if (!options.replace) continue;
       const backup = join(backups, stamp, action.target, action.name);
       mkdirSync(join(backup, ".."), { recursive: true });
-      renameSync(action.path, backup);
+      try {
+        renameSync(action.path, backup);
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "EXDEV") throw error;
+        cpSync(action.path, backup, { recursive: true, verbatimSymlinks: true, force: false, errorOnExist: true });
+        rmSync(action.path, { recursive: true });
+      }
       backedUp.push(backup);
     }
     mkdirSync(join(action.path, ".."), { recursive: true });
-    symlinkSync(join(options.sourceDir ?? skills, action.name), action.path, "junction");
+    symlinkSync(action.sourceDir, action.path, "junction");
     linked.push(action.path);
   }
   return { linked, backedUp };
+}
+
+/**
+ * Mirrors valid skill folders from a canonical master directory (e.g., Google Drive)
+ * into a fast local SSD cache directory, pruning removed skills.
+ * On Windows, uses multithreaded incremental `robocopy /MIR` for fast cloud-drive sync.
+ */
+export function mirrorSkills(
+  sourceDir: string,
+  mirrorDir: string,
+): { copied: string[]; removed: string[] } {
+  mkdirSync(mirrorDir, { recursive: true });
+  const before = new Set(readdirSync(mirrorDir).filter((e) => !e.startsWith(".")));
+
+  if (process.platform === "win32") {
+    const res = spawnSync(
+      "robocopy.exe",
+      [
+        resolve(sourceDir),
+        resolve(mirrorDir),
+        "/MIR",
+        "/MT:16",
+        "/XD",
+        ".git",
+        "node_modules",
+        "__pycache__",
+        ".venv",
+        "/R:1",
+        "/W:1",
+        "/NFL",
+        "/NDL",
+        "/NJH",
+        "/NJS",
+        "/NP",
+      ],
+      { stdio: "pipe", windowsHide: true },
+    );
+    // Robocopy exit codes 0-7 indicate success (with or without changes); >= 8 is an error.
+    if (res.error || (res.status !== null && res.status >= 8)) {
+      throw new Error(
+        `robocopy failed (status=${res.status}): ${res.stderr?.toString("utf8") || res.error?.message || ""}`,
+      );
+    }
+    const after = new Set(
+      scanSkills(mirrorDir, { includeHash: false }).map(
+        (s) => s.dir.split(/[\\/]/).pop() ?? s.name,
+      ),
+    );
+    const removed = [...before].filter((e) => !after.has(e)).sort();
+    return { copied: [...after].sort(), removed };
+  }
+
+  const sourceSkills = scanSkills(sourceDir, { includeHash: false });
+  const activeFolders = new Set<string>();
+  const copied: string[] = [];
+  for (const skill of sourceSkills) {
+    const folderName = skill.dir.split(/[\\/]/).pop() ?? skill.name;
+    if (!SAFE_NAME.test(folderName)) continue;
+    activeFolders.add(folderName);
+    const dst = join(mirrorDir, folderName);
+    if (existsSync(dst)) rmSync(dst, { recursive: true, force: true });
+    cpSync(skill.realDir, dst, {
+      recursive: true,
+      dereference: true,
+      filter: (p) => !SKIPPED.has(p.split(/[\\/]/).pop() ?? ""),
+    });
+    copied.push(folderName);
+  }
+  const removed: string[] = [];
+  for (const entry of readdirSync(mirrorDir)) {
+    if (entry.startsWith(".") || activeFolders.has(entry)) continue;
+    rmSync(join(mirrorDir, entry), { recursive: true, force: true });
+    removed.push(entry);
+  }
+  return { copied: copied.sort(), removed: removed.sort() };
+}
+
+/**
+ * Removes stale or broken symlinks/junctions inside target skill folders that point to
+ * managed roots (or are dangling) and are no longer in `activeNames`. Never removes real folders.
+ */
+export function pruneStaleLinks(
+  targets: readonly SkillTarget[],
+  activeNames: ReadonlySet<string>,
+  managedRoots: readonly string[],
+): string[] {
+  const normalizedRoots = managedRoots.map((r) => resolve(r).toLowerCase());
+  const removed: string[] = [];
+  for (const target of targets) {
+    if (!existsSync(target.dir)) continue;
+    for (const entry of readdirSync(target.dir)) {
+      if (entry.startsWith(".") || activeNames.has(entry)) continue;
+      const full = join(target.dir, entry);
+      let isLink = false;
+      try {
+        isLink = lstatSync(full).isSymbolicLink();
+      } catch {
+        continue;
+      }
+      if (!isLink) continue;
+      let targetPath: string | undefined;
+      try {
+        const raw = readlinkSync(full).replace(/^\\\\\?\\/, "");
+        targetPath = resolve(dirname(full), raw);
+      } catch {
+        targetPath = undefined;
+      }
+      const dangling = !targetPath || !existsSync(targetPath);
+      const underManaged =
+        targetPath !== undefined &&
+        normalizedRoots.some((root) => {
+          const lower = targetPath.toLowerCase();
+          return lower === root || lower.startsWith(`${root}${sep}`);
+        });
+      if (dangling || underManaged) {
+        unlinkSync(full);
+        removed.push(full);
+      }
+    }
+  }
+  return removed;
+}
+
+/** Writes Antigravity's `~/.gemini/config/skills.json` manifest for a real-folder skill directory. */
+export function writeAntigravitySkillsJson(
+  configPath: string,
+  sourceDir: string,
+  activeNames: readonly string[],
+): void {
+  mkdirSync(dirname(configPath), { recursive: true });
+  const payload = {
+    entries: [
+      {
+        path: resolve(sourceDir).split("\\").join("/"),
+        include_only: [...activeNames].sort(),
+      },
+    ],
+  };
+  writeFileSync(configPath, `${JSON.stringify(payload, null, 2)}\n`, "utf8");
 }

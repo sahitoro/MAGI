@@ -1,4 +1,8 @@
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+// @effect-diagnostics nodeBuiltinImport:off
+import { AuthOrchestrationReadScope } from "@t3tools/contracts";
+import { parse } from "yaml";
+import { authenticateRawRouteWithScope } from "./http.ts";
+import { existsSync, realpathSync, statSync, readdirSync, readFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import * as Effect from "effect/Effect";
@@ -116,17 +120,23 @@ function scanSkills(root: string): MagiSkillSummary[] {
   for (const dir of candidates) {
     if (!existsSync(dir)) continue;
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
-      if (!entry.isDirectory() || seen.has(entry.name)) continue;
-      const skillFile = path.join(dir, entry.name, "SKILL.md");
-      if (!existsSync(skillFile)) continue;
-      seen.add(entry.name);
+      if (seen.has(entry.name)) continue;
       try {
-        const raw = readFileSync(skillFile, "utf8");
-        const descMatch = raw.match(/^description:\s*(.+)$/m);
-        const description = descMatch?.[1]?.trim().replace(/^["']|["']$/g, "") ?? "";
+        const folder = realpathSync(path.join(dir, entry.name));
+        if (!statSync(folder).isDirectory()) continue;
+        const raw = readFileSync(path.join(folder, "SKILL.md"), "utf8");
+        const header = raw.match(/^\uFEFF?---\s*\r?\n([\s\S]*?)^---\s*$/m)?.[1];
+        let description = "";
+        try {
+          const metadata = parse(header ?? raw) as { description?: unknown } | null;
+          if (typeof metadata?.description === "string") description = metadata.description.trim();
+        } catch {
+          description = raw.match(/^description:[ \t]*(.+)$/m)?.[1]?.trim() ?? "";
+        }
+        seen.add(entry.name);
         skills.push({ name: entry.name, description });
       } catch {
-        skills.push({ name: entry.name, description: "" });
+        // Ignore inaccessible or broken junctions.
       }
     }
   }
@@ -145,6 +155,7 @@ export const layerMagiLibraryRoute = HttpRouter.add(
   "GET",
   "/api/magi/library",
   Effect.gen(function* () {
+    yield* authenticateRawRouteWithScope(AuthOrchestrationReadScope);
     const config = yield* ServerConfig.ServerConfig;
     const root = resolveMagiLibraryRoot(config.baseDir);
     const exists = existsSync(root);

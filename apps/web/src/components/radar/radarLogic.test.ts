@@ -51,6 +51,13 @@ describe("attentionCount", () => {
 });
 
 describe("buildCommand", () => {
+  it("rejects infinite effort in forms and task lines", () => {
+    expect(
+      buildCommand("reestimate", { taskId: "T1", remaining: "Infinity", reason: "x" }),
+    ).toContain("0以上");
+    expect(parseTaskLines("T1 | 実装 | Infinity | 確認")).toContain("0以上");
+  });
+
   it("requires evidence for completion and for earned effort", () => {
     expect(buildCommand("complete", { taskId: "T1", earned: "5" })).toContain("根拠");
     expect(buildCommand("progress", { taskId: "T1", earned: "5", summary: "x" })).toContain("根拠");

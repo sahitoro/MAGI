@@ -45,6 +45,7 @@ async function verifyClient(origin, server) {
     }
     const worker = await fetch(origin + "/sw.js");
     const push = await fetch(origin + "/api/magi/push/status");
+    if (!manifest.ok) throw new Error(`manifest の取得に失敗しました (HTTP ${manifest.status})`);
     const name = (await manifest.json()).name;
     const hasWorker = (await worker.text()).includes("notificationclick");
     if (name !== "シン・MAGI v2" || !hasWorker || ![401, 403].includes(push.status)) {
@@ -71,9 +72,11 @@ async function main() {
         encoding: "utf8",
       },
     );
-    separate = /MAGI[.]exe/i.test(tasks) || !NodeFS.existsSync(NodePath.join(profile, "userdata/settings.json"));
-    if (separate && !local)
+    const running = /MAGI[.]exe/i.test(tasks);
+    separate = running || !NodeFS.existsSync(NodePath.join(profile, "userdata/settings.json"));
+    if (running && !local)
       throw new Error("ジョブの終了を待ち、PC 版 MAGI を完全に終了してから起動してください。");
+    if (separate && !local) throw new Error("settings.json がありません。PC 版 MAGI を一度起動して初期設定を完了してください。");
     if (!local) NodeChildProcess.execFileSync("tailscale.exe", ["status"], {
       stdio: ["ignore", "ignore", "inherit"],
     });

@@ -266,6 +266,7 @@ export function MagiMobileHome() {
           className="min-h-0 flex-1 overflow-y-auto scrollbar-gutter-both overscroll-contain px-5"
         >
           {shown.slice(0, limit).map(({ thread, state }) => {
+            const d = new Date(thread.updatedAt);
             const [label, Icon, color] = statuses[state];
             return (
               <Link
@@ -281,7 +282,7 @@ export function MagiMobileHome() {
                       {label}
                     </span>
                     <time dateTime={thread.updatedAt} className="text-muted-foreground">
-                      {dates.format(new Date(thread.updatedAt))}
+                      {Number.isNaN(d.getTime()) ? "—" : dates.format(d)}
                     </time>
                   </div>
                   <p className="mt-1.5 line-clamp-2 text-base font-medium wrap-anywhere">

@@ -1,5 +1,6 @@
 import { cpSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { homedir } from "node:os";
+import { basename, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
@@ -14,9 +15,12 @@ import {
   applyImport,
   applySync,
   groupSkills,
+  mirrorSkills,
   planImport,
   planSync,
+  pruneStaleLinks,
   scanSkills,
+  writeAntigravitySkillsJson,
 } from "./src/skills.ts";
 
 const USAGE = `MAGI Library — スキル・知識・開発環境の正本を1か所で管理し、各エージェントへ配る
@@ -25,8 +29,8 @@ const USAGE = `MAGI Library — スキル・知識・開発環境の正本を1�
   init [--from-magi-v2 <MAGIv2のフォルダ>]     正本フォルダを作る（既定 ~/MAGI-library）
   skills status                              各エージェントのスキルと、同名で中身の違うものを一覧
   skills import [--apply]                    既存のスキルを正本へコピー（元は変更しない）
-  skills sync [--apply] [--replace] [--approved] [--target claude,codex,antigravity]
-                                             正本の各スキルを各エージェントの skills へリンク
+  skills sync [--apply] [--replace] [--prune] [--approved] [--source <フォルダ>] [--mirror <キャッシュ>] [--antigravity-json <ファイル>] [--target claude,codex,antigravity]
+                                             正本の各スキルを各エージェントの skills へリンク（任意でローカルミラー＆skills.json更新）
   env plan <名前>                            env/envs.json の環境の状態と実行予定のコマンド
   env ensure <名前> [--apply]                環境を作成・更新（t3.json の Setup から呼ぶ）
   mcp-config                                 T3 Code の settings.json に書く mcpServers の例
@@ -47,7 +51,11 @@ const { values, positionals } = parseArgs({
     root: { type: "string" },
     apply: { type: "boolean", default: false },
     replace: { type: "boolean", default: false },
+    prune: { type: "boolean", default: false },
     approved: { type: "boolean", default: false },
+    source: { type: "string" },
+    mirror: { type: "string" },
+    "antigravity-json": { type: "string" },
     target: { type: "string" },
     "from-magi-v2": { type: "string" },
     "from-maestro": { type: "string" },
@@ -137,13 +145,36 @@ function skillsImport() {
 function skillsSync() {
   const wanted = values.target?.split(",").map((value) => value.trim());
   const targets = skillTargets().filter((target) => !wanted || wanted.includes(target.id));
-  const sourceDir = values.approved ? join(root, "approved-skills") : paths.skills;
-  const actions = planSync(root, targets, sourceDir);
+  const rawSourceDir = values.source
+    ? resolve(values.source)
+    : values.approved
+      ? join(root, "approved-skills")
+      : paths.skills;
+  const mirrorDir = values.mirror ? resolve(values.mirror) : undefined;
+  if (values.apply && values.prune && !existsSync(rawSourceDir)) {
+    throw new Error("同期元が見つからないため削除を中止しました: " + rawSourceDir);
+  }
+  let effectiveSourceDir = rawSourceDir;
+
+  if (mirrorDir) {
+    if (values.apply) {
+      const mirrored = mirrorSkills(rawSourceDir, mirrorDir);
+      console.log(
+        `ローカルミラー更新: ${mirrorDir}（同期 ${mirrored.copied.length} 件 / 削除 ${mirrored.removed.length} 件）`,
+      );
+      effectiveSourceDir = mirrorDir;
+    } else {
+      console.log(`ローカルミラー予定: ${rawSourceDir} → ${mirrorDir}`);
+      effectiveSourceDir = existsSync(mirrorDir) ? mirrorDir : rawSourceDir;
+    }
+  }
+
+  const actions = planSync(root, targets, effectiveSourceDir, { skipBlockedHash: values.replace });
   for (const action of actions) {
     if (action.kind === "link") console.log(`  リンク作成  ${action.target}  ${action.name}`);
     if (action.kind === "blocked") {
       const why = action.existing === "folder" ? "別の実体フォルダ" : "別の場所へのリンク";
-      const same = action.sameContent ? "・中身は同じ" : "・中身が違う";
+      const same = values.replace ? "" : action.sameContent ? "・中身は同じ" : "・中身が違う";
       console.log(
         `  既存あり    ${action.target}  ${action.name}（${why}${same}）${values.replace ? " → 退避して置き換え" : ""}`,
       );
@@ -158,9 +189,31 @@ function skillsSync() {
     console.log("既存ありは触りません。正本で置き換えるなら --replace（元は backups/ へ移動）。");
   }
   if (values.apply) {
-    const result = applySync(root, actions, { replace: values.replace, sourceDir });
+    const result = applySync(root, actions, { replace: values.replace });
     console.log(`リンクを作成しました: ${result.linked.length} 件`);
     if (result.backedUp.length > 0) console.log(`退避しました: ${result.backedUp.length} 件`);
+
+    if (values.prune) {
+      const activeNames = new Set(actions.map((action) => action.name));
+      const managedRoots = [rawSourceDir, effectiveSourceDir, paths.skills, join(root, "approved-skills")];
+      const pruned = pruneStaleLinks(targets, activeNames, managedRoots);
+      console.log(`不要な旧リンクを削除しました: ${pruned.length} 件`);
+    }
+    const agTarget = targets.find((t) => t.id === "antigravity");
+    const agJsonPaths = new Set<string>();
+    if (values["antigravity-json"]) {
+      agJsonPaths.add(resolve(values["antigravity-json"]));
+    } else if (agTarget) {
+      agJsonPaths.add(join(homedir(), ".gemini", "config", "skills.json"));
+      if (process.env.GEMINI_HOME?.trim()) {
+        agJsonPaths.add(resolve(process.env.GEMINI_HOME.trim(), "config", "skills.json"));
+      }
+    }
+    for (const agJsonPath of agJsonPaths) {
+      const activeNames = new Set(scanSkills(effectiveSourceDir, { includeHash: false }).map(s => basename(s.dir)));
+      writeAntigravitySkillsJson(agJsonPath, effectiveSourceDir, [...activeNames]);
+      console.log(`Antigravity skills.json を更新しました: ${agJsonPath}（${activeNames.size} 件）`);
+    }
   }
   dryRunNote();
 }

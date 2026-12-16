@@ -250,7 +250,7 @@ export function buildCommand(
   for (const field of form.fields) {
     const raw = value(field.name) || (field.kind === "select" ? field.options![0]![0] : "");
     if (!field.optional && raw === "") return `「${field.label}」を入力してください。`;
-    if (field.kind === "number" && raw !== "" && !(Number(raw) >= 0)) {
+    if (field.kind === "number" && raw !== "" && (!Number.isFinite(Number(raw)) || Number(raw) < 0)) {
       return `「${field.label}」は0以上の数値にしてください。`;
     }
   }
@@ -348,7 +348,7 @@ export function parseTaskLines(value: string) {
       .split("|")
       .map((part) => part.trim());
     if (!id || !name || !acceptance) return `次の行に ID・名前・受入条件が必要です: ${line}`;
-    if (effort !== "" && !(Number(effort) >= 0)) return `EP は0以上の数値にしてください: ${line}`;
+    if (effort !== "" && (!Number.isFinite(Number(effort)) || Number(effort) < 0)) return `EP は0以上の数値にしてください: ${line}`;
     tasks.push({
       id,
       name,

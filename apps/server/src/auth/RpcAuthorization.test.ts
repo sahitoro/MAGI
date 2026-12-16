@@ -2,6 +2,7 @@ import {
   AuthEnvironmentMaintainScope,
   AuthDiagnosticsReadScope,
   AuthFilesystemReadScope,
+  AuthFilesystemWriteScope,
   AuthProvidersManageScope,
   AuthSettingsWriteScope,
   AuthAccessWriteScope,
@@ -97,9 +98,9 @@ describe("RPC authorization scopes", () => {
     );
   });
 
-  it("takes operate permission, which file readers lack, to create, move, upload or trash files", () => {
+  it("takes filesystem write permission, which file readers lack, to create, move, upload or trash files", () => {
     expect(requiredScopeForRpcMethod(WS_METHODS.projectsManageEntry)).toBe(
-      AuthOrchestrationOperateScope,
+      AuthFilesystemWriteScope,
     );
     expect(requiredScopeForRpcMethod(WS_METHODS.projectsManageEntry)).not.toBe(
       requiredScopeForRpcMethod(WS_METHODS.projectsReadFile),

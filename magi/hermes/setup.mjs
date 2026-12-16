@@ -9,6 +9,8 @@ const { values } = parseArgs({
     "hermes-home": { type: "string" },
     "base-dir": { type: "string" },
     "library-root": { type: "string" },
+    index: { type: "string" },
+    "skills-dir": { type: "string" },
   },
 });
 
@@ -43,7 +45,10 @@ writeFileSync(
         transport: {
           type: "stdio",
           command: process.execPath,
-          args: [libraryCli, "serve", "--root", library, "--proposal-author", "magi-provider"],
+          args: [libraryCli, "serve", "--root", library,
+            "--index", resolve(values.index ?? join(baseDir, "memory-archive", "memory-fts5.sqlite")),
+            "--skills-dir", resolve(values["skills-dir"] ?? fileURLToPath(new URL("./skills/", import.meta.url))),
+            "--proposal-author", "magi-provider"],
         },
       },
     },

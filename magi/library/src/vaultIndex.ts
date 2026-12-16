@@ -1,5 +1,5 @@
-import { existsSync } from "node:fs";
-import { resolve, sep } from "node:path";
+import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { basename, dirname, resolve, sep } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
 /**
@@ -19,20 +19,47 @@ const fold = (path: string) => {
   return process.platform === "win32" ? full.toLowerCase() : full;
 };
 
-const VISIBLE = "(visibility = 'shared' or (visibility = 'project' and project = ?))";
+function mainWorktree(cwd: string): string | undefined {
+  for (let dir = resolve(cwd); ; dir = dirname(dir)) {
+    const marker = resolve(dir, ".git");
+    if (existsSync(marker)) {
+      try {
+        if (!statSync(marker).isFile()) return;
+        const pointer = /^gitdir: (.+)$/m.exec(readFileSync(marker, "utf8"))?.[1];
+        if (!pointer) return;
+        const admin = resolve(dir, pointer.trim());
+        const common = resolve(admin, readFileSync(resolve(admin, "commondir"), "utf8").trim());
+        // Require Git's reverse pointer before granting project visibility.
+        const backlink = readFileSync(resolve(admin, "gitdir"), "utf8").trim();
+        if (fold(realpathSync(resolve(admin, backlink))) !== fold(realpathSync(marker)) ||
+            fold(dirname(admin)) !== fold(resolve(common, "worktrees"))) return;
+        return fold(dirname(common));
+      } catch { return; }
+    }
+    if (dirname(dir) === dir) return;
+  }
+}
+
+const VISIBLE = "(visibility = 'shared' or (visibility = 'project' and project in (?, ?)))";
 
 export function openVaultIndex(indexPath: string, cwd: string) {
-  const query = <T>(run: (db: DatabaseSync, project: string) => T, empty: T): T => {
+  const query = <T>(run: (db: DatabaseSync, project: string, legacy: string) => T, empty: T): T => {
     if (!existsSync(indexPath)) return empty;
     const db = new DatabaseSync(indexPath, { readOnly: true });
     try {
       const here = fold(cwd);
-      const match = (db.prepare("select root, key from projects").all() as { root: string; key: string }[])
+      const projects = (db.prepare("select root, key from projects").all() as { root: string; key: string }[])
         .map(({ root, key }) => ({ root: fold(root), key }))
-        .filter(({ root }) => here === root || here.startsWith(root + sep))
-        .sort((a, b) => b.root.length - a.root.length)[0];
+        .sort((a, b) => b.root.length - a.root.length);
+      const find = (path: string) => projects.find(({ root }) => path === root || path.startsWith(root + sep));
+      const match = find(here) ?? find(mainWorktree(cwd) ?? "");
       // Outside every known project only shared notes are visible.
-      return run(db, match?.key ?? "\0");
+      const project = match?.key ?? "\0";
+      const base = match && basename(match.root);
+      const unique = base && projects.filter(p => basename(p.root) === base).length === 1;
+      const legacy = unique && project.toLowerCase().startsWith(base.toLowerCase() + "-")
+        ? project.slice(0, base.length) : project;
+      return run(db, project, legacy);
     } finally {
       db.close();
     }
@@ -50,13 +77,13 @@ export function openVaultIndex(indexPath: string, cwd: string) {
       const values = indexed
         ? [terms.map((term) => `"${term.replaceAll('"', '""')}"`).join(" ")]
         : terms.map((term) => `%${term.replace(/[\\%_]/g, "\\$&")}%`);
-      return query((db, project) => {
+      return query((db, project, legacy) => {
         const rows = db
           .prepare(
             `select path, title, status, body from docs where ${condition} and ${VISIBLE}` +
               `${indexed ? " order by rank" : ""} limit ?`,
           )
-          .all(...values, project, limit) as { path: string; title: string; status: string; body: string }[];
+          .all(...values, project, legacy, limit) as { path: string; title: string; status: string; body: string }[];
         return rows.map(({ path, title, status, body }) => ({
           path,
           title,
@@ -71,8 +98,8 @@ export function openVaultIndex(indexPath: string, cwd: string) {
     },
     read(path: string): string {
       const body = query(
-        (db, project) =>
-          (db.prepare(`select body from docs where path = ? and ${VISIBLE}`).get(path, project) as
+        (db, project, legacy) =>
+          (db.prepare(`select body from docs where path = ? and ${VISIBLE}`).get(path, project, legacy) as
             | { body: string }
             | undefined)?.body,
         undefined,
@@ -82,8 +109,8 @@ export function openVaultIndex(indexPath: string, cwd: string) {
     },
     list(): { path: string; title: string; status: string }[] {
       return query(
-        (db, project) =>
-          (db.prepare(`select path, title, status from docs where ${VISIBLE} order by path`).all(project) as {
+        (db, project, legacy) =>
+          (db.prepare(`select path, title, status from docs where ${VISIBLE} order by path`).all(project, legacy) as {
             path: string;
             title: string;
             status: string;

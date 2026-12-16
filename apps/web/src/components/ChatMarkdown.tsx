@@ -761,6 +761,7 @@ function useChatMarkdownState(
       ? undefined
       : revealInFileManager === "finder" ||
           revealInFileManager === "file-explorer" ||
+          revealInFileManager === "arke" ||
           revealInFileManager === "files"
         ? revealInFileExplorerLabelForKind(revealInFileManager, messages)
         : revealInFileExplorerLabelForOs(revealInFileManager, messages);

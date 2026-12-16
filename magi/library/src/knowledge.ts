@@ -35,8 +35,9 @@ function walk(dir: string, out: string[] = []): string[] {
 const toRelative = (root: string, full: string) => relative(root, full).split(sep).join("/");
 
 function titleOf(contents: string, fallback: string): string {
-  const meta = /^---\r?\n[\s\S]*?\r?\n---/.test(contents)
-    ? /^title:[ \t]*(.+)$/m.exec(contents)?.[1]?.trim()
+  const header = /^\uFEFF?---\r?\n([\s\S]*?)^---[ \t]*\r?$/m.exec(contents);
+  const meta = header?.index === 0
+    ? /^title:[ \t]*(.+)$/m.exec(header[1]!)?.[1]?.trim().replace(/^(["'])(.*)\1$/, "$2")
     : undefined;
   return meta ?? /^#\s+(.+)$/m.exec(contents)?.[1]?.trim() ?? fallback;
 }
@@ -146,7 +147,7 @@ export function listLibrarySkills(root: string) {
   const seen = new Set<string>();
   const result: { name: string; description: string }[] = [];
   for (const dir of [layout(root).skills, join(root, "approved-skills"), ...extraSkillDirs]) {
-    for (const { name, description } of scanSkills(dir)) {
+    for (const { name, description } of scanSkills(dir, { includeHash: false })) {
       if (seen.has(name)) continue;
       seen.add(name);
       result.push({ name, description });

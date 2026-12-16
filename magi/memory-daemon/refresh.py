@@ -9,6 +9,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import sqlite3
 import subprocess
 import sys
 import uuid
@@ -103,13 +104,14 @@ def validate(config: daemon.Config, handoff: dict) -> list[str]:
     if errors:
         return errors
     for name in handoff.get("changed_files", []):
-        if not (workspace / name).exists():
+        if not (workspace / name).resolve().is_relative_to(workspace.resolve()) or not (workspace / name).exists():
             errors.append(f"changed file does not exist: {name}")
     for name in handoff.get("deleted_files", []):
         if (workspace / name).exists():
             errors.append(f"file listed as deleted still exists: {name}")
     for name in handoff.get("memory_refs", []):
-        if not name.startswith("magi/") or not (config.vault / name[len("magi/"):]).is_file():
+        note = config.vault / name[len("magi/"):]
+        if not name.startswith("magi/") or not note.resolve().is_relative_to(config.vault.resolve()) or not note.is_file():
             errors.append(f"memory ref does not exist: {name}")
     for repository in handoff.get("repositories", []):
         path = workspace / str(repository.get("path") or ".")
@@ -195,7 +197,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         handoff = json.loads(Path(args.file).read_text(encoding="utf-8-sig"))
         errors = blockers(thread_state(config, thread_id)) + validate(config, handoff)
-    except (OSError, ValueError, AttributeError, subprocess.TimeoutExpired, daemon.SchemaError) as error:
+    except (sqlite3.Error, OSError, ValueError, AttributeError, subprocess.TimeoutExpired, daemon.SchemaError) as error:
         errors = [f"{type(error).__name__}: {error}"]
     if errors:
         print("HANDOFF_FAILED: keep the current session.\n" + "\n".join(f"- {e}" for e in errors), file=sys.stderr)

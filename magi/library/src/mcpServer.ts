@@ -12,6 +12,10 @@ import type { VaultIndex } from "./vaultIndex.ts";
 
 const PROTOCOL_VERSION = "2025-06-18";
 
+function optionalVault<T>(read: () => T, fallback: T): T {
+  try { return read(); } catch { return fallback; }
+}
+
 interface Tool {
   readonly name: string;
   readonly description: string;
@@ -80,9 +84,10 @@ export const TOOLS: readonly Tool[] = [
     },
     readOnly: true,
     run: (root, args, vault) => {
-      const limit = typeof args.limit === "number" ? args.limit : 10;
+      const limit = typeof args.limit === "number" && Number.isFinite(args.limit)
+        ? Math.max(1, Math.min(100, Math.trunc(args.limit))) : 10;
       const query = text(args.query);
-      return [...search(root, query, limit), ...(vault?.search(query, limit) ?? [])].slice(0, limit);
+      return [...search(root, query, limit), ...(optionalVault(() => vault?.search(query, limit) ?? [], []))].slice(0, limit);
     },
   },
   {
@@ -108,7 +113,7 @@ export const TOOLS: readonly Tool[] = [
     run: (root, _args, vault) => ({
       knowledge: listDocuments(root, "knowledge"),
       library: listDocuments(root, "library"),
-      ...(vault ? { vault: vault.list() } : {}),
+      ...(vault ? { vault: optionalVault(() => vault.list(), []) } : {}),
     }),
   },
   {

@@ -10,7 +10,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
-import { readFrontmatter } from "./skills.ts";
+import { readFrontmatter, SAFE_NAME } from "./skills.ts";
 
 const SKIPPED = new Set([".git", "node_modules", "__pycache__", ".venv"]);
 
@@ -18,7 +18,7 @@ const SKIPPED = new Set([".git", "node_modules", "__pycache__", ".venv"]);
 type Files = Record<string, string>;
 
 function skillLocations(root: string, name: string) {
-  if (!/^[a-z0-9][a-z0-9_-]{0,79}$/.test(name)) throw new Error("Invalid skill name.");
+  if (!SAFE_NAME.test(name)) throw new Error("Invalid skill name.");
   return {
     versions: join(root, "skill-versions", name),
     active: join(root, "approved-skills", name),

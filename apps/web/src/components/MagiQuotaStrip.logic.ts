@@ -108,6 +108,14 @@ export function resolveMagiQuotaEntries(
 
     const enabled = matching.filter((item) => item.provider.enabled);
     const active = enabled.length > 0 ? enabled : [matching[0]!];
+    // Provider snapshots can arrive in a different order after a refresh.
+    const rank = ({ provider }: EnvironmentProviderItem) =>
+      provider.instanceId === "antigravity" ? 1 :
+        Number(/^agy_([1-9]\d*)$/.exec(provider.instanceId)?.[1] ?? Infinity);
+    if (slot.driver === "antigravity") {
+      active.sort((a, b) => rank(a) - rank(b) ||
+        a.provider.instanceId.localeCompare(b.provider.instanceId));
+    }
     const isMulti = active.length > 1;
 
     const baseNameCounts = new Map<string, number>();
@@ -116,6 +124,7 @@ export function resolveMagiQuotaEntries(
       baseNameCounts.set(name, (baseNameCounts.get(name) ?? 0) + 1);
     }
 
+    const assigned = new Set<number>();
     active.forEach((item, index) => {
       const { provider, environmentId, environmentLabel } = item;
       const baseName = provider.displayName?.trim() || slot.label;
@@ -127,7 +136,13 @@ export function resolveMagiQuotaEntries(
       if (showEnvironment) {
         label = `${label} · ${environmentLabel}`;
       }
-      const shortCode = isMulti ? `${slot.shortCode}${index + 1}` : slot.shortCode;
+      let number = index + 1;
+      if (slot.driver === "antigravity") {
+        if (Number.isSafeInteger(rank(item))) number = rank(item);
+        while (assigned.has(number)) number++;
+        assigned.add(number);
+      }
+      const shortCode = isMulti || number > 1 ? `${slot.shortCode}${number}` : slot.shortCode;
       const accentHex = provider.accentColor?.trim() || slot.accentHex;
       entries.push({
         key: `${environmentId}:${provider.instanceId}`,
@@ -246,8 +261,10 @@ export function pooledDriverRemainingPercents(
     const windows = provider.usageLimits?.windows ?? [];
     if (windows.length === 0) continue;
     const picked = selectStripWindows(driver, windows);
-    const primary = picked.find((w) => w.kind === "session") ?? picked[0];
-    const secondary = picked.find((w) => w.kind === "weekly") ?? picked[1];
+    const primary =
+      picked.find((w) => w.kind === "session") ?? picked.find((w) => w.kind !== "weekly");
+    const candidate = picked.find((w) => w.kind === "weekly") ?? picked[1];
+    const secondary = candidate === primary ? undefined : candidate;
     const calc = (win: ServerProviderUsageWindow | undefined): number | null => {
       if (!win) return null;
       if (win.resetsAt && Date.parse(win.resetsAt) <= nowMs) return null;

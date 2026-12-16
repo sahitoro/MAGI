@@ -1,4 +1,4 @@
-import { EDITORS, type EditorId } from "@t3tools/contracts";
+import { EDITORS, type EditorId, type FileManagerRevealKind } from "@t3tools/contracts";
 
 import { getLocalFileManagerName } from "~/lib/utils";
 import { msg } from "gt-react";
@@ -11,8 +11,12 @@ export function editorLabelForPlatform(
   editorId: EditorId,
   platform: string,
   resolve: MessageResolver = m,
+  fileManagerRevealKind?: FileManagerRevealKind,
 ): string {
   if (editorId === "file-manager") {
+    if (fileManagerRevealKind === "arke") {
+      return "Arke";
+    }
     return getLocalFileManagerName(platform, resolve);
   }
 

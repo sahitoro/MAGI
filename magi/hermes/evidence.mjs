@@ -1,12 +1,17 @@
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { readFileSync, realpathSync, statSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { isAbsolute, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const serverBin = fileURLToPath(new URL("../../apps/server/dist/bin.mjs", import.meta.url));
 
 export function readThreadEvidence(stateDir, threadId) {
+  const serverBin = [
+    process.env.MAGI_SERVER_BIN,
+    fileURLToPath(new URL("../../apps/server/dist/bin.mjs", import.meta.url)),
+    fileURLToPath(new URL("../../server/dist/bin.mjs", import.meta.url)),
+  ].find(path => path && existsSync(path));
+  if (!serverBin) throw new Error("MAGI server binary not found. Set MAGI_SERVER_BIN.");
   const output = execFileSync(process.execPath, [
     serverBin, "thread", "show", threadId, "--base-dir", stateDir, "--messages", "30", "--json",
   ], {

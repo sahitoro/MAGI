@@ -335,6 +335,73 @@ const isUsableFileManagerCommand = Effect.fn("externalLauncher.isUsableFileManag
   },
 );
 
+const resolveWindowsArkeCommand = Effect.fn("externalLauncher.resolveWindowsArkeCommand")(
+  function* (
+    env: NodeJS.ProcessEnv,
+  ): Effect.fn.Return<string | undefined, never, FileSystem.FileSystem | Path.Path> {
+    const fs = yield* FileSystem.FileSystem;
+    const candidates: string[] = [];
+    const localAppData = env.LOCALAPPDATA?.trim();
+    if (localAppData) {
+      candidates.push(`${localAppData.replace(/[\\/]+$/, "")}\\Programs\\Arke\\arke.exe`);
+    }
+    for (const root of [env.ProgramFiles, env.ProgramW6432, env["ProgramFiles(x86)"]]) {
+      const trimmed = root?.trim();
+      if (trimmed) {
+        candidates.push(`${trimmed.replace(/[\\/]+$/, "")}\\Arke\\arke.exe`);
+      }
+    }
+    for (const candidate of candidates) {
+      const exists = yield* fs.exists(candidate).pipe(Effect.orElseSucceed(() => false));
+      if (exists) {
+        return candidate;
+      }
+    }
+    if (yield* isCommandAvailable("arke.exe", { env })) {
+      return "arke.exe";
+    }
+    if (yield* isCommandAvailable("arke", { env })) {
+      return "arke";
+    }
+    return undefined;
+  },
+);
+
+function isArkeCommand(command: string): boolean {
+  return /(?:^|[\\/])arke(?:\.exe)?$/i.test(command);
+}
+
+const buildArkeOpenLaunch = Effect.fn("externalLauncher.buildArkeOpenLaunch")(function* (
+  command: string,
+  target: string,
+  reveal: boolean,
+  isDirectory: boolean,
+): Effect.fn.Return<EditorLaunch, never, Path.Path> {
+  const windowsTarget = normalizeWindowsFileManagerPath(target);
+  let payload: { v: 1; cmd: "open"; path: string; select?: [string]; new_tab: true };
+  if (reveal && isDirectory) {
+    const winPath = yield* Path.Path.pipe(Effect.provide(NodePath.layerWin32));
+    const parent = winPath.dirname(windowsTarget);
+    const name = winPath.basename(windowsTarget);
+    payload =
+      parent !== windowsTarget && name.length > 0
+        ? { v: 1, cmd: "open", path: parent, select: [name], new_tab: true }
+        : { v: 1, cmd: "open", path: windowsTarget, new_tab: true };
+  } else {
+    payload = { v: 1, cmd: "open", path: windowsTarget, new_tab: true };
+  }
+  return {
+    editor: "file-manager",
+    target,
+    command,
+    args: [
+      "--api",
+      yield* Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown))(payload).pipe(Effect.orDie),
+    ],
+    detached: true,
+  };
+});
+
 // WSL may lack Explorer on PATH or a distro name while WSLg still offers a Linux file manager.
 const resolveUsableFileManagerCommand = Effect.fn(
   "externalLauncher.resolveUsableFileManagerCommand",
@@ -346,6 +413,12 @@ const resolveUsableFileManagerCommand = Effect.fn(
   never,
   FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner
 > {
+  if (platform === "win32") {
+    const arkeCommand = yield* resolveWindowsArkeCommand(env);
+    if (arkeCommand !== undefined) {
+      return arkeCommand;
+    }
+  }
   const command = fileManagerCommandForPlatform(platform, env);
   if (command !== undefined && (yield* isUsableFileManagerCommand(command, env))) {
     return command;
@@ -374,6 +447,9 @@ const fileManagerRevealKindForPlatform = Effect.fn(
 > {
   if (platform === "darwin") return "finder";
   if (platform === "win32") {
+    if ((yield* resolveWindowsArkeCommand(env)) !== undefined) {
+      return "arke";
+    }
     return (yield* isCommandAvailable(resolvePowerShellPath(env), { env }))
       ? "file-explorer"
       : undefined;
@@ -608,10 +684,28 @@ const resolveEditorLaunch = Effect.fn("resolveEditorLaunch")(function* (
     if (!exists) {
       return yield* new ExternalLauncherRevealTargetMissingError({ editor: editorDef.id, target });
     }
+    if (platform === "win32") {
+      if (isArkeCommand(command)) {
+        const isDirectory = yield* (yield* FileSystem.FileSystem).stat(target).pipe(
+          Effect.map((info) => info.type === "Directory"),
+          Effect.orElseSucceed(() => false),
+        );
+        return yield* buildArkeOpenLaunch(command, target, true, isDirectory);
+      }
+    }
     return yield* resolveFileManagerRevealLaunch(target, platform, env, command);
   }
 
   if (platform === "win32") {
+    if (isArkeCommand(command)) {
+      const isDirectory = yield* (yield* FileSystem.FileSystem).stat(target).pipe(
+        Effect.map((info) => info.type === "Directory"),
+        Effect.orElseSucceed(() => false),
+      );
+      if (isDirectory) {
+        return yield* buildArkeOpenLaunch(command, target, false, true);
+      }
+    }
     // ShellExecute honours replacement folder handlers that explorer.exe bypasses.
     return {
       ...powerShellFileManagerLaunch(
@@ -858,7 +952,7 @@ const launchEditor = Effect.fn("externalLauncher.launchEditor")(function* (
     ) {
       return;
     }
-    if (platform === "win32") {
+    if (platform === "win32" && !isArkeCommand(launch.command)) {
       // Mirror the PowerShell reveal: Folder plus the class of the folder being opened.
       const stock = yield* stockFolderClasses;
       const path = yield* Path.Path.pipe(Effect.provide(NodePath.layerWin32));
